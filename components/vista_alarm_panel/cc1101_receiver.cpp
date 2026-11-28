@@ -421,6 +421,15 @@ size_t CC1101Receiver::sensors_missed_in_silence(int64_t now) const {
   return missed;
 }
 
+size_t CC1101Receiver::sensors_overdue(int64_t now) const {
+  size_t overdue = 0;
+  for (const auto &sensor : watched_sensors_) {
+    if (sensor.last_heard_s * 1000000LL + K_CC1101_PACKET_WATCHDOG_US <= now)
+      overdue++;
+  }
+  return overdue;
+}
+
 void CC1101Receiver::restart_capture(int64_t now) {
   esp_err_t err = rmt_disable(rmt_rx_chan_);
   if (err != ESP_OK)

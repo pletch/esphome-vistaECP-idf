@@ -10,15 +10,20 @@
 import logging
 
 import esphome.codegen as cg
-from esphome.components import esp32, text_sensor as ts_mod
+from esphome.components import esp32, sensor as sensor_mod, text_sensor as ts_mod
 from esphome.components.ota import request_ota_state_listeners
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_ACCURACY_DECIMALS,
+    CONF_DEVICE_CLASS,
     CONF_DISABLED_BY_DEFAULT,
     CONF_ENTITY_CATEGORY,
+    CONF_FORCE_UPDATE,
     CONF_ICON,
     CONF_ID,
     CONF_NAME,
+    CONF_STATE_CLASS,
+    CONF_UNIT_OF_MEASUREMENT,
 )
 from esphome.core import CORE, ID
 
@@ -27,6 +32,9 @@ from esphome.core import CORE, ID
 # request_ota_state_listeners() enables USE_OTA_STATE_LISTENER so that
 # OTAGlobalStateListener and get_global_ota_callback() are compiled in.
 DEPENDENCIES = ["ota"]
+
+# The CC1101 health sensors are created without any YAML.
+AUTO_LOAD = ["sensor"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -400,3 +408,45 @@ async def to_code(config):
 
     chksum_sensor = await add_diag("ECP Bus Checksum Failures", "0", "mdi:counter")
     cg.add(var.set_chksum_fail_sensor(chksum_sensor))
+
+    # --- CC1101 health sensors ---
+    # Numeric, unlike the text diagnostics above, so that Home Assistant can
+    # graph them and alert on them.
+    if cc1101_active:
+
+        async def add_rf_sensor(name: str, **extra):
+            slug = "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_")
+            sensor_config = {
+                CONF_ID: ID(
+                    f"vista_{slug}", is_declaration=True, type=sensor_mod.Sensor
+                ),
+                CONF_NAME: name,
+                CONF_ENTITY_CATEGORY: "diagnostic",
+                CONF_DISABLED_BY_DEFAULT: False,
+                CONF_ICON: "mdi:counter",
+                CONF_ACCURACY_DECIMALS: 0,
+                CONF_FORCE_UPDATE: False,
+                CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_TOTAL_INCREASING,
+                **extra,
+            }
+            return await sensor_mod.new_sensor(sensor_config)
+
+        packet_age = await add_rf_sensor(
+            "RF Time Since Valid Packet",
+            **{
+                CONF_ICON: "mdi:timer-sand",
+                CONF_UNIT_OF_MEASUREMENT: "s",
+                CONF_DEVICE_CLASS: "duration",
+                CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_MEASUREMENT,
+            },
+        )
+        overdue_count = await add_rf_sensor(
+            "RF Sensors Overdue",
+            **{
+                CONF_ICON: "mdi:timer-alert-outline",
+                CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_MEASUREMENT,
+            },
+        )
+        restarts = await add_rf_sensor("RF Capture Restarts")
+        reinits = await add_rf_sensor("RF Radio Re-inits")
+        cg.add(var.set_rf_sensors(packet_age, overdue_count, restarts, reinits))

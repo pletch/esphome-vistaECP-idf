@@ -219,7 +219,31 @@ void VistaESPHome::update() {
     ESP_LOGE(TAG, "Data timeout — is the panel connected?");
     last_connection_check_ = esp_timer_get_time();
   }
+
+#ifdef CC1101_RECEIVER
+  publish_rf_sensors();
+#endif
 }
+
+#ifdef CC1101_RECEIVER
+// The age is worked out here on the main loop rather than in rx_task, so it
+// keeps climbing in Home Assistant even if rx_task itself has stopped.  If the
+// receiver failed to start, nothing is published and the sensors stay unknown.
+void VistaESPHome::publish_rf_sensors() {
+  if (cc1101_receiver_ == nullptr || !cc1101_receiver_->running() || rf_packet_age_sensor_ == nullptr)
+    return;
+  const int64_t now = esp_timer_get_time();
+  if (now - last_rf_publish_us_ < K_CC1101_SENSOR_PERIOD_US)
+    return;
+  last_rf_publish_us_ = now;
+
+  const CC1101Receiver::Stats &stats = cc1101_receiver_->stats();
+  rf_packet_age_sensor_->publish_state(static_cast<float>((now - cc1101_receiver_->last_packet_us()) / 1000000));
+  rf_overdue_count_sensor_->publish_state(static_cast<float>(cc1101_receiver_->sensors_overdue(now)));
+  rf_restarts_sensor_->publish_state(static_cast<float>(stats.restarts));
+  rf_reinits_sensor_->publish_state(static_cast<float>(stats.reinits));
+}
+#endif
 
 void VistaESPHome::dump_config() {
   ESP_LOGCONFIG(TAG, "Vista Alarm Panel:");

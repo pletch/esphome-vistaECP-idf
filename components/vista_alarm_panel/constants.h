@@ -192,6 +192,8 @@ inline constexpr uint8_t K_CC1101_MISSED_SENSORS_TO_REINIT = 2;
 inline constexpr uint8_t K_CC1101_REINITS_BEFORE_REBOOT = 2;
 // How often the receiver's counters are written to the log.
 inline constexpr int64_t K_CC1101_STATS_PERIOD_US = 60LL * 60 * 1000 * 1000;
+// How often the receiver's counters are published to Home Assistant.
+inline constexpr int64_t K_CC1101_SENSOR_PERIOD_US = 60LL * 1000 * 1000;
 
 // --- CC1101 RMT receive capture ---------------------------------------------
 // Glitch filter: drop pulses shorter than this (Honeywell chips ≈ 136 µs).

@@ -30,6 +30,7 @@
 
 #ifdef CC1101_RECEIVER
 #include "cc1101_receiver.h"
+#include "esphome/components/sensor/sensor.h"
 #include "driver/spi_master.h"
 #endif
 
@@ -115,6 +116,15 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   void set_cc1101_rssi_threshold(int8_t dbm) {
     if (cc1101_receiver_)
       cc1101_receiver_->set_rssi_threshold(dbm);
+  }
+
+  // Sensors for the radio's health, published from update().
+  void set_rf_sensors(sensor::Sensor *packet_age, sensor::Sensor *overdue_count, sensor::Sensor *restarts,
+                      sensor::Sensor *reinits) {
+    rf_packet_age_sensor_ = packet_age;
+    rf_overdue_count_sensor_ = overdue_count;
+    rf_restarts_sensor_ = restarts;
+    rf_reinits_sensor_ = reinits;
   }
 #endif
 
@@ -357,6 +367,13 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
 
 #ifdef CC1101_RECEIVER
   CC1101Receiver *cc1101_receiver_{nullptr};
+
+  void publish_rf_sensors();
+  sensor::Sensor *rf_packet_age_sensor_{nullptr};
+  sensor::Sensor *rf_overdue_count_sensor_{nullptr};
+  sensor::Sensor *rf_restarts_sensor_{nullptr};
+  sensor::Sensor *rf_reinits_sensor_{nullptr};
+  int64_t last_rf_publish_us_{0};
 #endif
 
   // OTA flash-safety guard — defined in vista_alarm.cpp to avoid

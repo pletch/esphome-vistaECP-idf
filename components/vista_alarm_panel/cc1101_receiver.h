@@ -96,6 +96,10 @@ class CC1101Receiver {
   // begin(): the list is not locked, because rx_task owns it once running.
   void add_watched_sensor(uint32_t serial);
 
+  // How many watched sensors have gone K_CC1101_PACKET_WATCHDOG_US unheard, for
+  // any reason.
+  size_t sensors_overdue(int64_t now) const;
+
   // True once begin() has started the receive task.
   bool running() const { return task_handle_ != nullptr; }
   const Stats &stats() const { return stats_; }
