@@ -12,7 +12,38 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "soc/rmt_struct.h"
+#endif
+
+#include <algorithm>
+#include <cinttypes>
+
+// Set in the RMT done notification so a capture with no symbols cannot be
+// mistaken for a notification timeout, which also returns 0.  Taking one for
+// the other would leave rx_task waiting on a capture that has already finished.
+static constexpr uint32_t K_RMT_DONE_FLAG = 1UL << 31;
+
+// ESP32-S3 lost-EOF workaround.  In DMA mode the IDF driver (seen on 5.5.6)
+// leaves RMT interrupts off and learns a capture has finished only from the
+// GDMA EOF.  On hardware, the RMT occasionally ends a frame (RX_END) while also
+// flagging a memory owner error, and the EOF never arrives: the driver waits
+// forever and reception stops with nothing logged.  rx_task watches RX_END
+// itself and restarts the channel when no EOF follows.  The DMA-capable RX
+// channel is always channel 7 on the S3, so its flags are at fixed bits.
+#define CC1101_RMT_EOF_CHECK (CONFIG_IDF_TARGET_ESP32S3 && SOC_RMT_SUPPORT_DMA)
+
+#if CC1101_RMT_EOF_CHECK
+// Channel 7 bits in RMT_INT_RAW/CLR.
+static constexpr uint32_t K_RMT_CH7_RX_END = 1UL << 19;
+static constexpr uint32_t K_RMT_CH7_ERR = 1UL << 23;
+static constexpr uint32_t K_RMT_CH7_RX_THR = 1UL << 27;
+static constexpr uint32_t K_RMT_CH7_DMA_FAIL = 1UL << 29;
+static constexpr uint32_t K_RMT_CH7_RX_FLAGS = K_RMT_CH7_RX_END | K_RMT_CH7_ERR | K_RMT_CH7_RX_THR | K_RMT_CH7_DMA_FAIL;
+#endif
 
 CC1101Receiver::CC1101Receiver(VistaBus &bus, int mosi, int miso, int sck, int csn, int gdo0,
                                spi_host_device_t spi_host)
@@ -58,7 +89,8 @@ bool CC1101Receiver::begin() {
         auto *self = static_cast<CC1101Receiver *>(user_data);
         if (self->task_handle_ != nullptr) {
           // Pass symbol count as notification value
-          xTaskNotifyIndexedFromISR(self->task_handle_, 0, edata->num_symbols, eSetValueWithOverwrite, NULL);
+          xTaskNotifyIndexedFromISR(self->task_handle_, 0, edata->num_symbols | K_RMT_DONE_FLAG, eSetValueWithOverwrite,
+                                    NULL);
         }
         return false;
       }};
@@ -103,44 +135,85 @@ void CC1101Receiver::rx_task(void *param) {
       .signal_range_max_ns = K_CC1101_RMT_SIGNAL_MAX_NS,
   };
 
-  // Initialise the watchdog clock so the first 90-min window starts now,
-  // not from boot (which would be unfair if the rx_task starts late).
-  self->last_packet_us_ = esp_timer_get_time();
+  // Start the watchdog clocks now, not from boot (which would be unfair if the
+  // rx_task starts late).
+  const int64_t start_us = esp_timer_get_time();
+  self->last_packet_us_ = start_us;
+  self->last_capture_us_ = start_us;
+  self->last_stats_us_ = start_us;
+  for (auto &sensor : self->watched_sensors_)
+    sensor.last_heard_s = static_cast<uint32_t>(start_us / 1000000);
 
-  bool receive_armed = false;
+  const int64_t health_period_us = static_cast<int64_t>(K_CC1101_HEALTH_CHECK_PERIOD_MS) * 1000;
+  int64_t next_health_us = start_us + health_period_us;
+
   while (1) {
-    if (!receive_armed) {
+    const int64_t loop_us = esp_timer_get_time();
+    // Checked on every pass, not only when the wait below times out: noise on
+    // GDO0 can complete captures faster than any timeout would expire.
+    if (loop_us >= next_health_us) {
+      self->check_health(loop_us);
+      next_health_us = loop_us + health_period_us;
+    }
+
+    if (!self->receive_armed_) {
+#if CC1101_RMT_EOF_CHECK
+      // The driver never clears these raw flags in DMA mode, so clear them
+      // here: any RX_END seen later then belongs to this capture.
+      RMT.int_clr.val = K_RMT_CH7_RX_FLAGS;
+#endif
       // Start RMT asynchronous receive. rmt_receive() takes buffer size in bytes.
       esp_err_t ret = rmt_receive(self->rmt_rx_chan_, symbols, symbols_size_bytes, &recv_config);
       if (ret != ESP_OK) {
         // Avoid crashing on transient errors (like ESP_ERR_INVALID_STATE during noise).
+        // If it persists, check_health() restarts the channel.
         ESP_LOGE(TAG, "rmt_receive failed: %s (0x%X)", esp_err_to_name(ret), ret);
         vTaskDelay(pdMS_TO_TICKS(100));
         continue;
       }
-      receive_armed = true;
+      self->receive_armed_ = true;
     }
 
-    // Wait for RMT to finish — finite timeout so the task wakes periodically
-    // for the watchdog even if the chip's GDO0 has stopped firing entirely.
-    uint32_t num_symbols = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(K_CC1101_HEALTH_CHECK_PERIOD_MS));
+    // Wait for RMT to finish, or until the next health check is due.  On a
+    // timeout the rmt_receive is still pending, so we must not re-arm.
+    uint32_t wait_ms = static_cast<uint32_t>(std::max<int64_t>(next_health_us - loop_us, 0) / 1000) + 1;
+#if CC1101_RMT_EOF_CHECK
+    wait_ms = std::min(wait_ms, K_CC1101_RMT_EOF_CHECK_MS);
+#endif
+    uint32_t notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+#if CC1101_RMT_EOF_CHECK
+    // Lost-EOF check (see top of file).  A healthy EOF follows RX_END within
+    // microseconds, so after a short grace period, restart the channel.
+    if ((notification & K_RMT_DONE_FLAG) == 0 && self->receive_armed_ && (RMT.int_raw.val & K_RMT_CH7_RX_END)) {
+      notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(K_CC1101_RMT_EOF_GRACE_MS));
+      if ((notification & K_RMT_DONE_FLAG) == 0) {
+        const int64_t now = esp_timer_get_time();
+        self->log_stall(now, "EOF lost");
+        self->restart_capture(now);
+        continue;
+      }
+    }
+#endif
+    if ((notification & K_RMT_DONE_FLAG) == 0)
+      continue;
 
+    // Receive completed; next iteration must re-arm rmt_receive.
+    self->receive_armed_ = false;
+    self->last_capture_us_ = esp_timer_get_time();
+    self->stats_.captures++;
+
+    const uint32_t num_symbols = notification & ~K_RMT_DONE_FLAG;
     if (num_symbols == 0) {
-      // Notification timeout — no RMT activity.  Run health check and loop;
-      // the original rmt_receive is still pending so we must not re-arm.
-      self->check_health();
+      self->stats_.empty++;
       continue;
     }
 
-    // Receive completed; next iteration must re-arm rmt_receive.
-    receive_armed = false;
-
+    // The capture only completes after K_CC1101_RMT_SIGNAL_MAX_NS of idle, so
+    // this reads the channel just after the burst, not during it.
     int8_t rssi = self->radio_.rssi_now();
-    // Gate by RSSI to avoid processing noise floors from the asynchronous output
-    {
-      if (rssi < self->rssi_threshold_)
-        continue;
-    }
+    const bool rssi_gated = rssi < self->rssi_threshold_;
+    if (rssi_gated)
+      self->stats_.rssi_gated++;
     if (num_symbols >= 40) {
       ESP_LOGV(TAG, "RMT RX: %u symbols, RSSI: %d dBm", (unsigned int) num_symbols, rssi);
     }
@@ -150,9 +223,24 @@ void CC1101Receiver::rx_task(void *param) {
 
     if (pkt.valid) {
       int64_t now = esp_timer_get_time();
-      // Tier-2 watchdog: any valid decode (including duplicates and
-      // heartbeats) is proof the chip and antenna are working.
+      // Any valid decode (including duplicates and heartbeats) is proof the
+      // chip and antenna are working, so the watchdog stands down.
       self->last_packet_us_ = now;
+      self->consecutive_reinits_ = 0;
+      for (auto &sensor : self->watched_sensors_) {
+        if (sensor.serial == pkt.serial)
+          sensor.last_heard_s = static_cast<uint32_t>(now / 1000000);
+      }
+
+      // The RSSI gate still drops the packet, but a packet that passed its CRC
+      // is not noise, so make the loss visible.
+      if (rssi_gated) {
+        self->stats_.gated_valid++;
+        ESP_LOGW(TAG, "RF sensor 0x%05lX status 0x%02X dropped: post-burst RSSI %d dBm is below threshold %d dBm",
+                 (unsigned long) pkt.serial, pkt.ecp_status, rssi, self->rssi_threshold_);
+        continue;
+      }
+
       bool is_duplicate = false;
 
       // Two-tier dedup:
@@ -182,6 +270,8 @@ void CC1101Receiver::rx_task(void *param) {
         ESP_LOGI(TAG, "RF sensor: serial=0x%05lX (%lu)  ecp_status=0x%02X  hb=%d  rssi=%d dBm",
                  (unsigned long) pkt.serial, (unsigned long) pkt.serial, pkt.ecp_status, pkt.heartbeat, rssi);
 
+      self->stats_.forwarded++;
+
       // Add to circular history buffer
       self->dedupe_history_[self->dedupe_idx_] = {pkt.serial, pkt.ecp_status, now};
       self->dedupe_idx_ = (self->dedupe_idx_ + 1) % K_DEDUPE_HISTORY_SIZE;
@@ -204,46 +294,157 @@ void CC1101Receiver::rx_task(void *param) {
 }
 
 // ---------------------------------------------------------------------------
-// Health watchdog — called from rx_task when the notify timeout expires.
+// Health watchdog — called from rx_task every K_CC1101_HEALTH_CHECK_PERIOD_MS.
 //
-// Tier 1 (chip-state):  Read MARCSTATE.  If the chip has dropped out of RX,
-//   strobe SIDLE+SRX (kick_rx) to cycle the state machine.  Cheap; runs every
-//   minute and catches the common "chip lost RX state" wedge within 60 s.
+// Chip checks (every call):  A failed register readback means the chip lost its
+//   configuration, so re-init it.  This never leads to a reboot, because a
+//   false mismatch must not be able to put the device in a reboot loop.
+//   MARCSTATE outside RX gets a SIDLE+SRX kick.
 //
-// Tier 2 (packet-absence):  If no valid packet has been decoded for the
-//   90-minute watchdog window, do a full radio_.begin() re-init.  This covers
-//   deeper failures (register corruption, antenna issue, etc.) that the
-//   MARCSTATE reading alone cannot diagnose.  If begin() itself fails, SPI is
-//   broken and a reboot is the only recovery.
+// Packet absence (only with physical RF sensors configured):  Silence shorter
+//   than a heartbeat interval is normal and must not trigger anything.
+//   Two sensors overdue:  Each has gone 75 min unheard, with no packet from
+//           anything since the first came due.  Full radio_.begin() re-init and
+//           capture restart.  A single dead sensor cannot trigger this.
+//   75 min of total silence, or since the last re-init:  Re-init again.  If
+//           begin() fails, SPI is broken and we reboot.
+//   After two re-inits have not brought a packet back:  Reboot at the next
+//           expiry, at most 3.75 h into the silence.
+//
+// Capture stall:  No capture has completed in 2 min, so restart the channel.
+//   Recovers RMT itself, which none of the radio-side actions above can reach.
+//   On the S3 the lost-EOF check in rx_task normally catches a stall within a
+//   quarter second; this is the backstop for any other kind.
+//
+// Scheduled:  Log the counters hourly.  This changes nothing on the radio.
 // ---------------------------------------------------------------------------
-void CC1101Receiver::check_health() {
-  const int64_t now = esp_timer_get_time();
-  const int64_t silence_us = now - last_packet_us_;
+void CC1101Receiver::check_health(int64_t now) {
+  if (now - last_stats_us_ >= K_CC1101_STATS_PERIOD_US) {
+    last_stats_us_ = now;
+    ESP_LOGI(TAG,
+             "Health: captures=%" PRIu32 " empty=%" PRIu32 " rssi_gated=%" PRIu32 " gated_valid=%" PRIu32
+             " forwarded=%" PRIu32 " restarts=%" PRIu32 " reinits=%" PRIu32 " last_valid=%llds ago",
+             stats_.captures, stats_.empty, stats_.rssi_gated, stats_.gated_valid, stats_.forwarded, stats_.restarts,
+             stats_.reinits, (now - last_packet_us_.load()) / 1000000);
+  }
 
-  // Tier 2 first — if we've been silent past the 90-min window, the chip
-  // has either wedged silently or something deeper is wrong.  A full
-  // re-init is the right level of intervention.  Skipped entirely when no
-  // physical RF sensors are configured (silence is expected then).
-  if (packet_watchdog_enabled_ && silence_us > K_CC1101_PACKET_WATCHDOG_US) {
-    ESP_LOGE(TAG, "Watchdog: no valid packet in %lld s — re-initialising CC1101", silence_us / 1000000);
+  const int64_t silence_us = now - last_packet_us_.load();
+  const bool watchdog_expired =
+      packet_watchdog_enabled_ && now - std::max(last_packet_us_.load(), last_reinit_us_) > K_CC1101_PACKET_WATCHDOG_US;
+
+  if (watchdog_expired && consecutive_reinits_ >= K_CC1101_REINITS_BEFORE_REBOOT) {
+    ESP_LOGE(TAG, "Watchdog: no valid packet in %lld s after %u re-inits — rebooting", silence_us / 1000000,
+             consecutive_reinits_);
+    vTaskDelay(pdMS_TO_TICKS(100));  // let the log line get out
+    esp_restart();
+  }
+
+  // Only for the first re-init of a silence: after that, the sensors still to
+  // come due would escalate to a reboot far too quickly, so the watchdog paces it.
+  const size_t missed = sensors_missed_in_silence(now);
+  const size_t missed_needed = std::min<size_t>(K_CC1101_MISSED_SENSORS_TO_REINIT, watched_sensors_.size());
+  const bool sensors_missed =
+      packet_watchdog_enabled_ && consecutive_reinits_ == 0 && missed_needed > 0 && missed >= missed_needed;
+
+  const bool config_ok = radio_.config_intact();
+  if (watchdog_expired || sensors_missed ||
+      (!config_ok && now - last_reinit_us_ >= K_CC1101_CONFIG_REINIT_SPACING_US)) {
+    if (watchdog_expired || sensors_missed) {
+      consecutive_reinits_++;
+    }
+    if (sensors_missed && !watchdog_expired) {
+      ESP_LOGE(TAG, "Watchdog: %u sensors overdue, no valid packet in %lld s — re-initialising CC1101",
+               static_cast<unsigned>(missed), silence_us / 1000000);
+    } else if (watchdog_expired) {
+      ESP_LOGE(TAG, "Watchdog: no valid packet in %lld s — re-initialising CC1101", silence_us / 1000000);
+    } else {
+      ESP_LOGE(TAG, "Watchdog: CC1101 lost its configuration — re-initialising");
+    }
     if (!radio_.begin()) {
       ESP_LOGE(TAG, "CC1101 begin() failed during watchdog recovery — rebooting");
-      esp_restart();  // SPI is dead; reboot is the only option.
+      vTaskDelay(pdMS_TO_TICKS(100));  // let the log line get out
+      esp_restart();                   // SPI is dead; reboot is the only option.
     }
-    // Reset the watchdog so the next 90-min window starts from now,
-    // not from a long-stale last_packet_us_.
-    last_packet_us_ = now;
+    stats_.reinits++;
+    last_reinit_us_ = now;
+    // The reset briefly put GDO0 back on its default clock output, so anything
+    // captured across it is garbage.
+    restart_capture(now);
     return;
   }
 
-  // Tier 1 — cheap MARCSTATE check.  If the chip has slipped out of RX,
-  // a SIDLE/SRX cycle almost always recovers it.
   const uint8_t state = radio_.marcstate();
   if (state != CC1101Status::MARCSTATE_RX) {
     ESP_LOGW(TAG, "Watchdog: MARCSTATE=0x%02X (expected 0x%02X) — kicking back to RX", state,
              CC1101Status::MARCSTATE_RX);
     radio_.kick_rx();
   }
+
+  if (now - last_capture_us_ >= K_CC1101_CAPTURE_STALL_US) {
+    log_stall(now, "no capture");
+    restart_capture(now);
+  }
+}
+
+void CC1101Receiver::log_stall(int64_t now, const char *reason) const {
+#if CC1101_RMT_EOF_CHECK
+  // end=1 own=1 is the lost-EOF signature described at the top of the file.
+  const uint32_t status = RMT.chmstatus[3].val;
+  const uint32_t int_raw = RMT.int_raw.val;
+  ESP_LOGW(TAG,
+           "RMT capture stalled (%s, last capture %lld ms ago) — restarting capture.  "
+           "end=%d own=%" PRIu32 " err=%d dma_fail=%d",
+           reason, (now - last_capture_us_) / 1000, (int_raw & K_RMT_CH7_RX_END) != 0, (status >> 25) & 1,
+           (int_raw & K_RMT_CH7_ERR) != 0, (int_raw & K_RMT_CH7_DMA_FAIL) != 0);
+#else
+  ESP_LOGW(TAG, "RMT capture stalled (%s, last capture %lld ms ago) — restarting capture", reason,
+           (now - last_capture_us_) / 1000);
+#endif
+}
+
+void CC1101Receiver::add_watched_sensor(uint32_t serial) {
+  for (const auto &sensor : watched_sensors_) {
+    if (sensor.serial == serial)
+      return;
+  }
+  watched_sensors_.push_back({serial, 0});
+}
+
+size_t CC1101Receiver::sensors_missed_in_silence(int64_t now) const {
+  const int64_t last_packet = last_packet_us_.load();
+  size_t missed = 0;
+  for (const auto &sensor : watched_sensors_) {
+    const int64_t due = sensor.last_heard_s * 1000000LL + K_CC1101_PACKET_WATCHDOG_US;
+    if (due > last_packet && due <= now)
+      missed++;
+  }
+  return missed;
+}
+
+size_t CC1101Receiver::sensors_overdue(int64_t now) const {
+  size_t overdue = 0;
+  for (const auto &sensor : watched_sensors_) {
+    if (sensor.last_heard_s * 1000000LL + K_CC1101_PACKET_WATCHDOG_US <= now)
+      overdue++;
+  }
+  return overdue;
+}
+
+void CC1101Receiver::restart_capture(int64_t now) {
+  esp_err_t err = rmt_disable(rmt_rx_chan_);
+  if (err != ESP_OK)
+    ESP_LOGW(TAG, "rmt_disable failed: %s", esp_err_to_name(err));
+  err = rmt_enable(rmt_rx_chan_);
+  if (err != ESP_OK)
+    ESP_LOGE(TAG, "rmt_enable failed: %s", esp_err_to_name(err));
+
+  // Discard a done notification that raced the disable; it belongs to the
+  // capture being thrown away.
+  ulTaskNotifyTake(pdTRUE, 0);
+
+  receive_armed_ = false;
+  last_capture_us_ = now;
+  stats_.restarts++;
 }
 
 #endif  // CC1101_RECEIVER

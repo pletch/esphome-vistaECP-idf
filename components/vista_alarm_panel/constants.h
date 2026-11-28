@@ -159,13 +159,41 @@ inline constexpr uint16_t K_PROCESS_RX_TASK_STACK_SIZE = 4096;  // PacketDispatc
 inline constexpr uint16_t K_CC1101_RX_TASK_STACK_SIZE = 5120;   // RMT decode + Honeywell parser
 
 // --- CC1101 receiver health watchdog ----------------------------------------
-// Tier 1: cheap MARCSTATE register check cadence.  Also breaks the rx_task's
-// notification block if GDO0 stops firing entirely.
+// Cadence of the health check.  Driven by elapsed time, so a steady stream of
+// noise captures on GDO0 cannot hold it off.
 inline constexpr uint32_t K_CC1101_HEALTH_CHECK_PERIOD_MS = 60'000;
-// Tier 2: full radio_.begin() re-init if no valid packet has been decoded in
-// this window.  Sized to comfortably exceed Honeywell sensor heartbeat
-// intervals (60–90 min).
-inline constexpr int64_t K_CC1101_PACKET_WATCHDOG_US = 90LL * 60 * 1000 * 1000;
+// Restart RMT capture if no capture has completed in this long.  Background
+// noise on GDO0 completes captures many times a second, so two minutes without
+// one means capture has stopped, not that the air is quiet.  With the health
+// check's 60 s cadence, a stall is caught 2-3 min after it starts.
+inline constexpr int64_t K_CC1101_CAPTURE_STALL_US = 2LL * 60 * 1000 * 1000;
+// Minimum spacing of re-inits triggered by a failed register check.
+inline constexpr int64_t K_CC1101_CONFIG_REINIT_SPACING_US = 10LL * 60 * 1000 * 1000;
+// ESP32-S3 lost-EOF check: with a capture armed and nothing completing, look at
+// the RMT channel's RX_END flag this often, and restart capture if the DMA EOF
+// has not followed it within the grace period.  See cc1101_receiver.cpp.
+inline constexpr uint32_t K_CC1101_RMT_EOF_CHECK_MS = 250;
+inline constexpr uint32_t K_CC1101_RMT_EOF_GRACE_MS = 20;
+// Full radio_.begin() re-init if no valid packet has been decoded in this
+// window.  Measured Honeywell heartbeats are about 73 min for door contacts and
+// glass break and 56 min for motion, so with every sensor silent for this long,
+// each has missed a heartbeat.  An installation with sensors on a longer period
+// would see harmless extra re-inits, and reboots if that silence lasts 3.75 h.
+inline constexpr int64_t K_CC1101_PACKET_WATCHDOG_US = 75LL * 60 * 1000 * 1000;
+// Re-init early, once this many physical sensors have each gone a full
+// K_CC1101_PACKET_WATCHDOG_US without being heard, with no packet from anything
+// since the first of them came due.  Sensors that were already overdue before
+// the last packet do not count: that packet proves the radio was working, so a
+// dead sensor must not be able to trigger resets.
+inline constexpr uint8_t K_CC1101_MISSED_SENSORS_TO_REINIT = 2;
+// Reboot at the next watchdog expiry once this many consecutive re-inits have
+// failed to bring a packet back.  Each later watchdog expiry is a full window
+// after the previous re-init, so this reboots at most 3.75 h into the silence.
+inline constexpr uint8_t K_CC1101_REINITS_BEFORE_REBOOT = 2;
+// How often the receiver's counters are written to the log.
+inline constexpr int64_t K_CC1101_STATS_PERIOD_US = 60LL * 60 * 1000 * 1000;
+// How often the receiver's counters are published to Home Assistant.
+inline constexpr int64_t K_CC1101_SENSOR_PERIOD_US = 60LL * 1000 * 1000;
 
 // --- CC1101 RMT receive capture ---------------------------------------------
 // Glitch filter: drop pulses shorter than this (Honeywell chips ≈ 136 µs).

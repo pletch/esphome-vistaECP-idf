@@ -121,7 +121,15 @@ class CC1101 {
 
   // Initialise SPI bus, load register config, enter RX mode.
   // Returns false if the chip does not respond (VERSION register unreadable).
+  // Safe to call again to recover the chip: the SPI device and GPIO setup only
+  // happen once.
   bool begin();
+
+  // Compare the chip's registers against the loaded configuration.  A CC1101
+  // that has reset itself (e.g. a supply brownout) comes back on its power-on
+  // defaults and still reports MARCSTATE=RX after a kick, so MARCSTATE alone
+  // cannot detect it.
+  bool config_intact();
 
   // Live RSSI read directly from the RSSI status register, in dBm.
   // Use this before read_packet() to gate on signal strength.
@@ -135,6 +143,7 @@ class CC1101 {
   // Lightweight recovery — strobe SIDLE then SRX to cycle the state machine.
   // Cheaper and less disruptive than a full begin() re-init; clears most
   // chip-state wedges in async-serial mode (where the RX FIFO is unused).
+  // Also recalibrates the synthesizer (MCSM0 FS_AUTOCAL=01: IDLE→RX).
   void kick_rx() {
     strobe(CC1101Strobe::SIDLE);
     strobe(CC1101Strobe::SRX);

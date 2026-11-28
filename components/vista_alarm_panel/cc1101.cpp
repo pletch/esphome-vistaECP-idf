@@ -149,44 +149,49 @@ CC1101::CC1101(int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t
 // ---------------------------------------------------------------------------
 
 bool CC1101::begin() {
-  // SPI2_HOST is used here; ESPHome's W5500 Ethernet component defaults to
-  // SPI3_HOST, so these two do not conflict on boards like the LilyGO T-ETH Lite S3.
-  spi_bus_config_t buscfg = {};
-  buscfg.mosi_io_num = mosi_;
-  buscfg.miso_io_num = miso_;
-  buscfg.sclk_io_num = sck_;
-  buscfg.quadwp_io_num = -1;
-  buscfg.quadhd_io_num = -1;
-  buscfg.max_transfer_sz = 32;
+  // begin() is also the watchdog's recovery path.  Adding the SPI device on every
+  // call would use up the host's CS slots, and GDO0 already belongs to the RMT
+  // channel by then, so this setup only runs once.
+  if (spi_ == nullptr) {
+    // SPI2_HOST is used here; ESPHome's W5500 Ethernet component defaults to
+    // SPI3_HOST, so these two do not conflict on boards like the LilyGO T-ETH Lite S3.
+    spi_bus_config_t buscfg = {};
+    buscfg.mosi_io_num = mosi_;
+    buscfg.miso_io_num = miso_;
+    buscfg.sclk_io_num = sck_;
+    buscfg.quadwp_io_num = -1;
+    buscfg.quadhd_io_num = -1;
+    buscfg.max_transfer_sz = 32;
 
-  esp_err_t ret = spi_bus_initialize(spi_host_, &buscfg, SPI_DMA_CH_AUTO);
-  if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
-    // ESP_ERR_INVALID_STATE means the bus is already initialised — acceptable.
-    ESP_LOGE(TAG, "SPI bus init failed: %s", esp_err_to_name(ret));
-    return false;
+    esp_err_t ret = spi_bus_initialize(spi_host_, &buscfg, SPI_DMA_CH_AUTO);
+    if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+      // ESP_ERR_INVALID_STATE means the bus is already initialised — acceptable.
+      ESP_LOGE(TAG, "SPI bus init failed: %s", esp_err_to_name(ret));
+      return false;
+    }
+
+    spi_device_interface_config_t devcfg = {};
+    devcfg.mode = 0;                  // SPI mode 0 (CPOL=0, CPHA=0)
+    devcfg.clock_speed_hz = 4000000;  // 4 MHz (CC1101 max is 10 MHz)
+    devcfg.spics_io_num = csn_;
+    devcfg.queue_size = 1;
+
+    ret = spi_bus_add_device(spi_host_, &devcfg, &spi_);
+    if (ret != ESP_OK) {
+      ESP_LOGE(TAG, "SPI device add failed: %s", esp_err_to_name(ret));
+      spi_ = nullptr;
+      return false;
+    }
+
+    // Configure GDO0 as input.
+    gpio_config_t io = {};
+    io.pin_bit_mask = 1ULL << gdo0_;
+    io.mode = GPIO_MODE_INPUT;
+    io.pull_up_en = GPIO_PULLUP_DISABLE;
+    io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    io.intr_type = GPIO_INTR_DISABLE;
+    gpio_config(&io);
   }
-
-  spi_device_interface_config_t devcfg = {};
-  devcfg.mode = 0;                  // SPI mode 0 (CPOL=0, CPHA=0)
-  devcfg.clock_speed_hz = 4000000;  // 4 MHz (CC1101 max is 10 MHz)
-  devcfg.spics_io_num = csn_;
-  devcfg.queue_size = 1;
-
-  ret = spi_bus_add_device(spi_host_, &devcfg, &spi_);
-  if (ret != ESP_OK) {
-    ESP_LOGE(TAG, "SPI device add failed: %s", esp_err_to_name(ret));
-    return false;
-  }
-
-  // Configure GDO0 as input.  The falling-edge interrupt is armed separately
-  // via install_isr() once the receive task handle is available.
-  gpio_config_t io = {};
-  io.pin_bit_mask = 1ULL << gdo0_;
-  io.mode = GPIO_MODE_INPUT;
-  io.pull_up_en = GPIO_PULLUP_DISABLE;
-  io.pull_down_en = GPIO_PULLDOWN_DISABLE;
-  io.intr_type = GPIO_INTR_DISABLE;
-  gpio_config(&io);
 
   // Reset the chip and verify it responds.
   strobe(CC1101Strobe::SRES);
@@ -220,6 +225,25 @@ bool CC1101::begin() {
 void CC1101::load_config() {
   for (const auto &rv : kConfig)
     write_reg(rv.addr, rv.val);
+}
+
+bool CC1101::config_intact() {
+  for (const auto &rv : kConfig) {
+    // Calibration rewrites FSCAL*, so they will not match what was loaded.  The
+    // TEST registers are vendor-defined, so they are left out too.
+    if ((rv.addr >= CC1101Reg::FSCAL3 && rv.addr <= CC1101Reg::FSCAL0) ||
+        (rv.addr >= CC1101Reg::TEST2 && rv.addr <= CC1101Reg::TEST0))
+      continue;
+    // Read a mismatch twice so one disturbed SPI read cannot trigger a re-init.
+    if (read_reg(rv.addr) == rv.val)
+      continue;
+    const uint8_t actual = read_reg(rv.addr);
+    if (actual != rv.val) {
+      ESP_LOGW(TAG, "Register 0x%02X reads 0x%02X (want 0x%02X)", rv.addr, actual, rv.val);
+      return false;
+    }
+  }
+  return true;
 }
 
 void CC1101::enter_rx() {

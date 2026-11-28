@@ -132,6 +132,19 @@ The CC1101 module connects to the ESP32 via SPI. All five pins must be configure
 
 > **Note:** Do not enable `rf_receiver_emulation` (or attach a CC1101) if a physical RF receiver such as a 5881ENH is already enrolled in the panel — only one RF receiver is supported per system.
 
+#### Receiver health sensors
+
+When the CC1101 is enabled, these diagnostic sensors are created automatically and published to Home Assistant every 60 seconds. No YAML is needed. The counters restart from zero when the device reboots.
+
+| Sensor | Meaning |
+|--------|---------|
+| RF Time Since Valid Packet | Seconds since any packet last passed its CRC, including heartbeats and duplicates. Worked out on the main loop, so it keeps climbing even if the receive task stops. The best one to alert on: with every sensor sending a heartbeat at least hourly, anything well past an hour means the receiver is not hearing them. |
+| RF Sensors Overdue | How many enrolled physical RF sensors have gone 75 minutes unheard. A steady 1 usually means one sensor has a problem, such as its battery. Two or more with nothing heard points at the receiver, which triggers a radio re-init. |
+| RF Capture Restarts | Times the RMT capture channel was restarted. On the ESP32-S3 this is mostly the lost-EOF workaround: the IDF driver in DMA mode occasionally misses the end of a capture and would otherwise stop receiving for good. Each restart costs about a quarter second of reception and logs an `RMT capture stalled` warning. A few a day is expected on the S3. |
+| RF Radio Re-inits | Full CC1101 re-initialisations by the receiver watchdog, after missed heartbeats or a lost register configuration. Normally 0. |
+
+An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwarding counters.
+
 ---
 
 ## Installation
