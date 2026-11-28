@@ -116,7 +116,8 @@ class CC1101Receiver {
   // rx_task re-arms from a clean state.
   void restart_capture(int64_t now);
 
-  // Log a capture restart for a stall.  reason: what detected it.
+  // Log a capture restart for a stall.  reason: "EOF lost" (the S3 check in
+  // rx_task) or "no capture" (the 2-minute check in check_health()).
   void log_stall(int64_t now, const char *reason) const;
 
   VistaBus &bus_;

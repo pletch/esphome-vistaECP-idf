@@ -169,6 +169,11 @@ inline constexpr uint32_t K_CC1101_HEALTH_CHECK_PERIOD_MS = 60'000;
 inline constexpr int64_t K_CC1101_CAPTURE_STALL_US = 2LL * 60 * 1000 * 1000;
 // Minimum spacing of re-inits triggered by a failed register check.
 inline constexpr int64_t K_CC1101_CONFIG_REINIT_SPACING_US = 10LL * 60 * 1000 * 1000;
+// ESP32-S3 lost-EOF check: with a capture armed and nothing completing, look at
+// the RMT channel's RX_END flag this often, and restart capture if the DMA EOF
+// has not followed it within the grace period.  See cc1101_receiver.cpp.
+inline constexpr uint32_t K_CC1101_RMT_EOF_CHECK_MS = 250;
+inline constexpr uint32_t K_CC1101_RMT_EOF_GRACE_MS = 20;
 // Full radio_.begin() re-init if no valid packet has been decoded in this
 // window.  Measured Honeywell heartbeats are about 73 min for door contacts and
 // glass break and 56 min for motion, so with every sensor silent for this long,

@@ -14,6 +14,10 @@
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "soc/rmt_struct.h"
+#endif
 
 #include <algorithm>
 #include <cinttypes>
@@ -22,6 +26,24 @@
 // mistaken for a notification timeout, which also returns 0.  Taking one for
 // the other would leave rx_task waiting on a capture that has already finished.
 static constexpr uint32_t K_RMT_DONE_FLAG = 1UL << 31;
+
+// ESP32-S3 lost-EOF workaround.  In DMA mode the IDF driver (seen on 5.5.6)
+// leaves RMT interrupts off and learns a capture has finished only from the
+// GDMA EOF.  On hardware, the RMT occasionally ends a frame (RX_END) while also
+// flagging a memory owner error, and the EOF never arrives: the driver waits
+// forever and reception stops with nothing logged.  rx_task watches RX_END
+// itself and restarts the channel when no EOF follows.  The DMA-capable RX
+// channel is always channel 7 on the S3, so its flags are at fixed bits.
+#define CC1101_RMT_EOF_CHECK (CONFIG_IDF_TARGET_ESP32S3 && SOC_RMT_SUPPORT_DMA)
+
+#if CC1101_RMT_EOF_CHECK
+// Channel 7 bits in RMT_INT_RAW/CLR.
+static constexpr uint32_t K_RMT_CH7_RX_END = 1UL << 19;
+static constexpr uint32_t K_RMT_CH7_ERR = 1UL << 23;
+static constexpr uint32_t K_RMT_CH7_RX_THR = 1UL << 27;
+static constexpr uint32_t K_RMT_CH7_DMA_FAIL = 1UL << 29;
+static constexpr uint32_t K_RMT_CH7_RX_FLAGS = K_RMT_CH7_RX_END | K_RMT_CH7_ERR | K_RMT_CH7_RX_THR | K_RMT_CH7_DMA_FAIL;
+#endif
 
 CC1101Receiver::CC1101Receiver(VistaBus &bus, int mosi, int miso, int sck, int csn, int gdo0,
                                spi_host_device_t spi_host)
@@ -135,6 +157,11 @@ void CC1101Receiver::rx_task(void *param) {
     }
 
     if (!self->receive_armed_) {
+#if CC1101_RMT_EOF_CHECK
+      // The driver never clears these raw flags in DMA mode, so clear them
+      // here: any RX_END seen later then belongs to this capture.
+      RMT.int_clr.val = K_RMT_CH7_RX_FLAGS;
+#endif
       // Start RMT asynchronous receive. rmt_receive() takes buffer size in bytes.
       esp_err_t ret = rmt_receive(self->rmt_rx_chan_, symbols, symbols_size_bytes, &recv_config);
       if (ret != ESP_OK) {
@@ -149,8 +176,24 @@ void CC1101Receiver::rx_task(void *param) {
 
     // Wait for RMT to finish, or until the next health check is due.  On a
     // timeout the rmt_receive is still pending, so we must not re-arm.
-    const uint32_t wait_ms = static_cast<uint32_t>(std::max<int64_t>(next_health_us - loop_us, 0) / 1000) + 1;
-    const uint32_t notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+    uint32_t wait_ms = static_cast<uint32_t>(std::max<int64_t>(next_health_us - loop_us, 0) / 1000) + 1;
+#if CC1101_RMT_EOF_CHECK
+    wait_ms = std::min(wait_ms, K_CC1101_RMT_EOF_CHECK_MS);
+#endif
+    uint32_t notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+#if CC1101_RMT_EOF_CHECK
+    // Lost-EOF check (see top of file).  A healthy EOF follows RX_END within
+    // microseconds, so after a short grace period, restart the channel.
+    if ((notification & K_RMT_DONE_FLAG) == 0 && self->receive_armed_ && (RMT.int_raw.val & K_RMT_CH7_RX_END)) {
+      notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(K_CC1101_RMT_EOF_GRACE_MS));
+      if ((notification & K_RMT_DONE_FLAG) == 0) {
+        const int64_t now = esp_timer_get_time();
+        self->log_stall(now, "EOF lost");
+        self->restart_capture(now);
+        continue;
+      }
+    }
+#endif
     if ((notification & K_RMT_DONE_FLAG) == 0)
       continue;
 
@@ -270,6 +313,8 @@ void CC1101Receiver::rx_task(void *param) {
 //
 // Capture stall:  No capture has completed in 2 min, so restart the channel.
 //   Recovers RMT itself, which none of the radio-side actions above can reach.
+//   On the S3 the lost-EOF check in rx_task normally catches a stall within a
+//   quarter second; this is the backstop for any other kind.
 //
 // Scheduled:  Log the counters hourly.  This changes nothing on the radio.
 // ---------------------------------------------------------------------------
@@ -342,8 +387,19 @@ void CC1101Receiver::check_health(int64_t now) {
 }
 
 void CC1101Receiver::log_stall(int64_t now, const char *reason) const {
+#if CC1101_RMT_EOF_CHECK
+  // end=1 own=1 is the lost-EOF signature described at the top of the file.
+  const uint32_t status = RMT.chmstatus[3].val;
+  const uint32_t int_raw = RMT.int_raw.val;
+  ESP_LOGW(TAG,
+           "RMT capture stalled (%s, last capture %lld ms ago) — restarting capture.  "
+           "end=%d own=%" PRIu32 " err=%d dma_fail=%d",
+           reason, (now - last_capture_us_) / 1000, (int_raw & K_RMT_CH7_RX_END) != 0, (status >> 25) & 1,
+           (int_raw & K_RMT_CH7_ERR) != 0, (int_raw & K_RMT_CH7_DMA_FAIL) != 0);
+#else
   ESP_LOGW(TAG, "RMT capture stalled (%s, last capture %lld ms ago) — restarting capture", reason,
            (now - last_capture_us_) / 1000);
+#endif
 }
 
 void CC1101Receiver::add_watched_sensor(uint32_t serial) {
