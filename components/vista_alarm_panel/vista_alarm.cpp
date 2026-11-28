@@ -143,11 +143,15 @@ void VistaESPHome::setup() {
   // fails (radio or RMT init), the receiver is disabled but the rest of
   // the panel keeps running — so skip the watchdog and the now-idle
   // RF direct task too.
+  if (cc1101_receiver_ != nullptr) {
+    for (const uint32_t serial : zones_.physical_rf_serials())
+      cc1101_receiver_->add_watched_sensor(serial);
+  }
   if (cc1101_receiver_ != nullptr && cc1101_receiver_->begin()) {
     // Enable tier-2 packet-absence watchdog only if at least one
     // physical RF sensor is configured.  Pure-emulated / no-RF
     // setups would otherwise trigger a full chip re-init every
-    // 90 minutes for nothing.
+    // 75 minutes for nothing.
     cc1101_receiver_->set_packet_watchdog_enabled(zones_.has_physical_rf_zones());
 
     // Start the direct RF→HA task.  It blocks on rf_direct_queue and

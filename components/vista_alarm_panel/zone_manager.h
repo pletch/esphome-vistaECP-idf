@@ -286,6 +286,15 @@ class ZoneManager {
   // True if any registered zone is a physical RF sensor (rfserial != 0
   // and not emulated).  Used to decide whether the CC1101 packet-absence
   // watchdog should be active — pointless if no physical sensors exist.
+  std::vector<uint32_t> physical_rf_serials() const {
+    std::vector<uint32_t> serials;
+    for (const auto &z : zones_) {
+      if (z.active && z.rfserial != 0 && !z.emulated)
+        serials.push_back(z.rfserial);
+    }
+    return serials;
+  }
+
   bool has_physical_rf_zones() const {
     for (const auto &z : zones_) {
       if (z.active && z.rfserial != 0 && !z.emulated)

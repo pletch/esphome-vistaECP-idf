@@ -8,6 +8,9 @@
 #include "esphome/core/defines.h"
 #ifdef CC1101_RECEIVER
 
+#include <atomic>
+#include <vector>
+
 #include "cc1101.h"
 #include "constants.h"
 #include "driver/rmt_rx.h"
@@ -44,6 +47,18 @@
 
 class CC1101Receiver {
  public:
+  // Totals since boot.  Written only by rx_task; each field is a single aligned
+  // word, so the main loop can read them while the task runs.
+  struct Stats {
+    uint32_t captures;     // completed RMT captures
+    uint32_t empty;        // captures that completed with no symbols
+    uint32_t rssi_gated;   // captures below the RSSI threshold
+    uint32_t gated_valid;  // ...of which decoded to a valid packet anyway
+    uint32_t forwarded;    // valid, non-duplicate packets sent onward
+    uint32_t restarts;     // capture restarts
+    uint32_t reinits;      // full re-inits
+  };
+
   // bus:      VistaBus reference — used only to call send_rf_msg().
   // mosi/miso/sck/csn/gdo0: SPI pin numbers for the CC1101 module.
   // spi_host: IDF SPI host to use (SPI2_HOST or SPI3_HOST, default SPI2_HOST).
@@ -71,33 +86,68 @@ class CC1101Receiver {
   // discarded as noise. Valid range -95..-65; default -87.
   void set_rssi_threshold(int8_t dbm) { rssi_threshold_ = dbm; }
 
-  // Enable or disable the tier-2 packet-absence watchdog.  Should be set true
-  // only when at least one physical RF sensor is configured — without one,
-  // long stretches of silence are normal and the full-reinit recovery would
-  // fire pointlessly every 90 minutes.  Tier 1 (MARCSTATE check) always runs.
+  // Enable or disable the packet-absence recoveries.  Should be set true only
+  // when at least one physical RF sensor is configured — without one, long
+  // stretches of silence are normal and recovering from them, up to rebooting,
+  // would be pointless.  The chip and capture checks always run.
   void set_packet_watchdog_enabled(bool enabled) { packet_watchdog_enabled_ = enabled; }
+
+  // Add an enrolled physical sensor to the missed-heartbeat check.  Call before
+  // begin(): the list is not locked, because rx_task owns it once running.
+  void add_watched_sensor(uint32_t serial);
+
+  // True once begin() has started the receive task.
+  bool running() const { return task_handle_ != nullptr; }
+  const Stats &stats() const { return stats_; }
+  // Timestamp (esp_timer_get_time, µs) of the last valid decoded packet.
+  int64_t last_packet_us() const { return last_packet_us_.load(); }
 
  private:
   static void rx_task(void *param);
 
-  // Two-tier health watchdog called when the rx_task notification times out
-  // (no RMT activity for K_CC1101_HEALTH_CHECK_PERIOD_MS).  Tier 1: cheap MARCSTATE
-  // check — if the chip has dropped out of RX, kick_rx().  Tier 2: if no valid
-  // decoded packet has been seen for K_CC1101_PACKET_WATCHDOG_US, do a full
-  // begin(); if begin() itself fails (SPI dead) the system reboots as last
-  // resort.  Both windows are tunable in constants.h.
-  void check_health();
+  // Health watchdog, called from rx_task every K_CC1101_HEALTH_CHECK_PERIOD_MS
+  // whether or not captures are arriving.  See the comment above the definition.
+  void check_health(int64_t now);
+
+  // How many watched sensors came due with no packet heard from anything since.
+  size_t sensors_missed_in_silence(int64_t now) const;
+
+  // Stop and restart the RMT channel, discarding any capture in progress, so
+  // rx_task re-arms from a clean state.
+  void restart_capture(int64_t now);
+
+  // Log a capture restart for a stall.  reason: what detected it.
+  void log_stall(int64_t now, const char *reason) const;
 
   VistaBus &bus_;
   CC1101 radio_;
   TaskHandle_t task_handle_{nullptr};
   rmt_channel_handle_t rmt_rx_chan_{nullptr};
 
-  // Timestamp (esp_timer_get_time, µs) of the last valid decoded packet.
-  // Updated only on pkt.valid; consulted by check_health() for tier 2.
-  int64_t last_packet_us_{0};
+  // True while an rmt_receive() is outstanding.  Only touched by rx_task.
+  bool receive_armed_{false};
 
-  // Tier-2 watchdog gate — see set_packet_watchdog_enabled() above.
+  // Timestamps (esp_timer_get_time, µs) consulted by check_health().
+  // Atomic because the main loop reads it, and a 64-bit access is not atomic here.
+  std::atomic<int64_t> last_packet_us_{0};  // last valid decoded packet
+  int64_t last_capture_us_{0};              // last completed capture, or capture restart
+  int64_t last_reinit_us_{0};               // last full begin()
+  int64_t last_stats_us_{0};                // last counter summary in the log
+
+  // When each enrolled physical sensor was last heard.  Written only by rx_task
+  // once it is running.
+  struct WatchedSensor {
+    uint32_t serial;
+    uint32_t last_heard_s;  // one aligned word, so the main loop can read it
+  };
+  std::vector<WatchedSensor> watched_sensors_;
+
+  // Full re-inits since the last valid packet.
+  uint8_t consecutive_reinits_{0};
+
+  Stats stats_{};
+
+  // Packet-absence recovery gate — see set_packet_watchdog_enabled() above.
   bool packet_watchdog_enabled_{false};
 
   // De-duplication state
