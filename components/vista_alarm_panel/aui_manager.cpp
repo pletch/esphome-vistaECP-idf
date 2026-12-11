@@ -232,7 +232,13 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
     handle_panel_time_response_(f2data, data_len, rtc, bus);
 
   // Zone fault list or all-clear — update ZoneManager and clear pending.
-  if (sum == 23 || sum == 4) {
+  //
+  // Only replies addressed to us.  Sum 23 (FE FE FE FE EC) is not unique
+  // to the fault list: the panel answers a touchscreen's event-log
+  // request with the same header, carrying text such as
+  // "P1 12/10 09:17PM R441 U000".  Parsed as a zone list, every log
+  // entry drove a different set of zones open and closed the rest.
+  if ((sum == 23 || sum == 4) && target == device_.address) {
     process_zone_faults_(f2data, zones);
     request_.pending = false;
   }
@@ -396,65 +402,52 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
     return;
   }
 
-  const int data_len = static_cast<int>(strlen(list));
-  // Maximum possible zone entries: 128 individual zones.
-  uint8_t zone_buf[128];
-  memset(zone_buf, 0, sizeof(zone_buf));
-  uint8_t zone_ct = 0;
-  bool prev_digit = false;
-  bool range = false;
-
-  for (int i = 0; i < data_len && zone_ct < 127; i++) {
-    const char c = list[i];
-
-    if (c >= '0' && c <= '9') {
-      if (prev_digit) {
-        // Second digit of a two-digit number.
-        zone_buf[zone_ct] = static_cast<uint8_t>(zone_buf[zone_ct] * 10 + (c - '0'));
-        prev_digit = false;
-      } else {
-        // First digit of a new number.
-        zone_buf[zone_ct] = static_cast<uint8_t>(c - '0');
-        prev_digit = true;
-      }
-    } else if (c == '-') {
-      // Range separator: commit the start zone and begin the end zone.
-      zone_ct++;
-      range = true;
-      prev_digit = false;
-    }
-
-    // Space separator or last character: commit current token.
-    if (c == ' ' || i == data_len - 1) {
-      if (range && zone_ct > 0) {
-        // Expand the range [zone_buf[zone_ct-1]+1 .. zone_buf[zone_ct]].
-        const uint8_t start = static_cast<uint8_t>(zone_buf[zone_ct - 1] + 1);
-        const uint8_t end = zone_buf[zone_ct];
-        for (uint8_t k = start; k <= end && zone_ct < 127; k++) {
-          zone_buf[zone_ct] = k;
-          zone_ct++;
-        }
-        range = false;
-      } else {
-        zone_ct++;
-      }
-      prev_digit = false;
-    }
-  }
-
-  // Build bitmasks from the decoded zone list.
-  for (uint8_t i = 0; i < zone_ct; i++) {
-    const uint8_t z = zone_buf[i];
-    if (z >= 1 && z <= 32) {
-      mask[0] |= (1u << (z - 1));
-    } else if (z >= 33 && z <= 64) {
-      mask[1] |= (1u << (z - 33));
-    } else if (z >= 65 && z <= 96) {
-      mask[2] |= (1u << (z - 65));
-    } else if (z >= 97 && z <= 128) {
-      mask[3] |= (1u << (z - 97));
+  // Numbers are read whole, whatever their digit count: zones above 99
+  // arrive as three digits, and splitting into fixed digit pairs turned
+  // "104" into zones 10 and 4.  Values are capped while accumulating so
+  // a long digit run cannot overflow; anything past 128 is rejected below.
+  constexpr int k_num_cap = 1000;
+  auto set_zone = [&mask](int z) {
+    if (z >= 1 && z <= 128) {
+      mask[(z - 1) / 32] |= (1u << ((z - 1) % 32));
     } else {
       ESP_LOGW(TAG, "Zone %d out of supported range (1–128); skipped.", z);
+    }
+  };
+
+  int cur = -1;          // number being read, -1 when none
+  int range_start = -1;  // left side of an "a-b" range, -1 when none
+
+  // Walk one past the end so the terminating null commits the last token.
+  for (const char *p = list;; p++) {
+    const char c = *p;
+
+    if (c >= '0' && c <= '9') {
+      cur = (cur < 0 ? 0 : cur) * 10 + (c - '0');
+      if (cur > k_num_cap)
+        cur = k_num_cap;
+    } else if (c == '-') {
+      range_start = cur;
+      cur = -1;
+    } else {
+      // Space, terminator or any other byte ends the token.
+      if (cur >= 0) {
+        if (range_start >= 0) {
+          // Clamp to the supported span so a bad range cannot loop long.
+          const int lo = range_start < 1 ? 1 : range_start;
+          const int hi = cur > 128 ? 128 : cur;
+          if (range_start < 1 || cur > 128)
+            ESP_LOGW(TAG, "Zone range %d-%d exceeds 1–128; clamped.", range_start, cur);
+          for (int z = lo; z <= hi; z++)
+            set_zone(z);
+        } else {
+          set_zone(cur);
+        }
+      }
+      cur = -1;
+      range_start = -1;
+      if (c == '\0')
+        break;
     }
   }
 
