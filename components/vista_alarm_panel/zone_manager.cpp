@@ -776,7 +776,16 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
 
     // Open and check states expire after TTL microseconds if the panel
     // has not re-reported them.  Bypassed zones are exempt.
-    if (!z.bypass && z.open && (now - z.time) > ttl)
+    //
+    // So are zones the pushed fault map drives, once it is seen: the map is
+    // complete and sent on every change, so a zone is open until a push says
+    // otherwise.  Nothing else re-reports it in between unless the panel has
+    // an AUI enabled in *189 (its fault broadcast), or shows "FAULT nn",
+    // which it does not while armed -- so a zone left open while armed
+    // read as closed a TTL after the push.  Zones with a direct path are
+    // not driven by the map and keep the TTL.
+    const bool push_driven = faults_pushed_ && z.last_direct_time == 0;
+    if (!push_driven && !z.bypass && z.open && (now - z.time) > ttl)
       z.open = false;
 
     if (!z.bypass && z.check && (now - z.time) > ttl)

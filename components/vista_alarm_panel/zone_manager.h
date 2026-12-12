@@ -305,6 +305,7 @@ class ZoneManager {
   // complete map there is nothing stale to clear, and Ready says nothing
   // about 24-hour zones -- the panel stayed Ready through a fire alarm.
   void set_faults_pushed(bool on);
+  bool faults_pushed() const { return faults_pushed_; }
 
   // Publish the combined zone-status string now if it has changed, rather
   // than waiting for the next refresh() on an F7.  For callers that change
