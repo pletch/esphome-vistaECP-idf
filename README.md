@@ -256,22 +256,22 @@ vista_alarm_panel:
 
 | Parameter | Required | Type | Default | Description |
 |---|---|---|---|---|
-| `keypad_addr_1` … `keypad_addr_8` | At least one required | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*197` on Vista 20P). Set to 0 or omit to disable. Must not conflict with physical keypads. |
-| `rx_pin` | Required | PIN | — | GPIO pin for UART data receive (yellow wire from panel) |
-| `tx_pin` | Required | PIN | — | GPIO pin for UART data transmit (green wire to panel) |
-| `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX |
+| `keypad_addr_1` … `keypad_addr_8` | At least one required | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*197` on Vista 20P). Valid addresses are 16–23, or 31 (used on SE panels); each partition needs a different one. Set to 0 or omit to disable. Must not conflict with physical keypads. |
+| `rx_pin` | Required | PIN | — | GPIO pin for UART data receive (yellow wire from panel). GPIO 0–48. |
+| `tx_pin` | Required | PIN | — | GPIO pin for UART data transmit (green wire to panel). GPIO 0–48. |
+| `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX. Validation accepts 0–2; UART 0 is normally the logger. |
 | `access_code` | Optional | string | `""` | Alarm code for arming/disarming. Typically defined in `secrets.yaml`. |
 | `quickarm` | Optional | boolean | false | When true, arm commands are sent as `#N` (quick-arm) without an access code prefix. Disarm always requires a code regardless of this setting. |
 | `default_partition` | Optional | int | 1 | Main partition number. |
 | `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Panels that send the RIS status table (F8) report zones more directly still; see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined). Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
 | `aui_auto_clock_sync` | Optional | boolean | false | Automatically sync panel clock from ESPHome time. Requires `aui_addr` to be set. Initial sync occurs 2 minutes after boot, then every 6 hours. |
-| `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. Set to -1 or omit to disable. |
-| `uart_2` | Optional | int | -1 | Hardware UART number for monitor pin. Disabled if `monitor_pin` is -1. |
-| `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). |
+| `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. GPIO 0–48; set to -1 or omit to disable. |
+| `uart_2` | Optional | int | -1 | Hardware UART number (0–2) for monitor pin. Must differ from `uart_1`. Disabled if `monitor_pin` is -1. |
+| `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). Valid range: 1–3600. |
 | `lrr_supervisor` | Optional | boolean | false | Enable Long Range Radio emulation for decoding monitoring status updates. Do not enable if a physical LRR is present in the system. |
 | `rf_receiver_emulation` | Optional | boolean | false | Enable RF receiver (5881ENH) emulation. Required for both virtual software-defined RF zones and for CC1101 hardware reception from physical Honeywell 5800-series sensors. Do not enable if a physical RF receiver is already present — the panel supports only one RF receiver. Provides more virtual zone capacity on older SE panels than expander board emulation. RF receiver support must be enabled in older SE panels via *22 panel configuration option. |
-| `rf_receiver_addr` | Optional | int | 0 | Address for emulated RF receiver. Only valid address on Vista 15/20 is 0. |
-| `cc1101_mosi_pin` | Optional | GPIO | — | SPI MOSI pin connected to the CC1101 module. All five `cc1101_*` pins must be specified together. Requires `rf_receiver_emulation: true`. Automatically disabled if `debug_pulsing: true`. |
+| `rf_receiver_addr` | Optional | int | 0 | Address for emulated RF receiver (0–7). Only valid address on Vista 15/20 is 0. Must not be an address an emulated expander needs (address 7 is the expander for zones 9–16). |
+| `cc1101_mosi_pin` | Optional | GPIO | — | SPI MOSI pin connected to the CC1101 module. All five `cc1101_*` pins must be specified together, each GPIO 0–48. Requires `rf_receiver_emulation: true`. Automatically disabled if `debug_pulsing: true`. |
 | `cc1101_miso_pin` | Optional | GPIO | — | SPI MISO pin connected to the CC1101 module. |
 | `cc1101_sck_pin` | Optional | GPIO | — | SPI clock pin connected to the CC1101 module. |
 | `cc1101_csn_pin` | Optional | GPIO | — | SPI chip select (CSN) pin connected to the CC1101 module. |
@@ -283,6 +283,20 @@ vista_alarm_panel:
 | `debug_logging` | Optional | boolean | false | Enable verbose ECP packet logging. Requires ESPHome logger level `DEBUG` or higher. |
 | `debug_rf_inject` | Optional | boolean | false | Register the `debug_send_rf_message` Home Assistant service, which sends the panel an arbitrary RF message through the emulated receiver (see [`debug_send_rf_message`](#debug_send_rf_message)). Requires `rf_receiver_emulation: true`; config validation rejects it otherwise. **For testing only** — the panel treats injected messages as real. |
 | `debug_pulsing` | Optional | boolean | false | Use ESP32 RMT peripheral to capture raw bus pulse timings to the log. Output begins 60 seconds after startup. Automatically disables CC1101 support. **Do not enable for normal use.** |
+
+#### Configuration checks
+
+`esphome config` and `esphome compile` reject settings that would build but misbehave on the device:
+
+- a keypad address outside 16–23 and 31, or the same address on two partitions;
+- the same GPIO used for more than one of `rx_pin`, `tx_pin`, `monitor_pin` and the `cc1101_*` pins, or `uart_2` equal to `uart_1` while `monitor_pin` is in use;
+- pins, UARTs, `ttl` or `rf_receiver_addr` outside the ranges in the table above;
+- a zone sensor without `partition:`;
+- an emulated hardwired zone outside 9–48 (10–17 with `legacy_protocol`), or one whose expander address is the same as `rf_receiver_addr`;
+- an emulated RF zone without `rf_receiver_emulation: true`;
+- a partition status indicator for a partition with no keypad.
+
+A zone on a partition with no keypad is accepted with a warning, since a directly received RF zone still updates without one.
 
 ---
 
@@ -337,10 +351,10 @@ binary_sensor:
 | Parameter | Required | Description |
 |---|---|---|
 | `zone` | Required (for zone sensors) | Panel zone number (1–128). |
-| `partition` | Optional | Partition number the zone belongs to. |
+| `partition` | Required (for zone sensors) | Partition number the zone belongs to (1–8). The zone's open, bypass and alarm flags are reconciled against this partition's keypad lights only, so it should have a `keypad_addr_#`; config validation warns if it does not. |
 | `rf_serial` | Optional | 20-bit RF device serial number (1–1048575), printed on the sensor label. Honeywell labels show a leading zero (e.g. `0231357`); write it either way — `0231357` and `231357` are equivalent. Required with `rf_loop` for both physical and emulated RF zones. |
 | `rf_loop` | Optional | RF device loop number (1–4). Required with `rf_serial`. Most devices use loop 1 (e.g. 5800PIR); 5816 uses loop 2. See the [5800 device list](https://advancedsecurityllc.com/wp-content/uploads/5800%20Wireless%20Device%20List.pdf). |
-| `emulated` | Optional | Enable zone emulation. Without RF options: emulates a hardwired zone via automatic expander board emulation (zone must be > 8). With RF options and `rf_receiver_emulation: true`: emulates a software-only RF zone driven by `set_zone_fault()`. Omit `emulated` for zones backed by a physical Honeywell sensor received via CC1101 or a monitored 5881ENH. |
+| `emulated` | Optional | Enable zone emulation. Without RF options: emulates a hardwired zone via automatic expander board emulation (zones 9–48, or 10–17 with `legacy_protocol`; see the table below). With RF options: emulates a software-only RF zone driven by `set_zone_fault()`, which requires `rf_receiver_emulation: true`. Omit `emulated` for zones backed by a physical Honeywell sensor received via CC1101 or a monitored 5881ENH. |
 
 **Emulated hardwired zone → expander address mapping:**
 
@@ -404,6 +418,8 @@ binary_sensor:
     status_indicator: "ac_power"
     device_class: plug
 ```
+
+A partition indicator must name a partition that has a `keypad_addr_#`; it is updated only from that keypad's traffic, and config validation rejects it otherwise.
 
 | `status_indicator` value | Partition required | Description |
 |---|---|---|
