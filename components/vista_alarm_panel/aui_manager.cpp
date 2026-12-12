@@ -160,10 +160,7 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
         // TTL unless something re-reports it -- the role the 15 s query
         // played -- so the panel's own repeating fault broadcast (every
         // ~10 s while anything is faulted) re-reports the pushed faults.
-        for (uint8_t z = 1; z <= 128; z++) {
-          if ((push_mask_[(z - 1) / 32] >> ((z - 1) % 32)) & 0x01u)
-            zones.touch_zone_time(z);
-        }
+        zones.touch_zones_in_mask(push_mask_);
       } else {
         // 0x06 is a plain fault; 0x04 came with "ALARM 08 FLOOD" and
         // lasted the whole alarm.  Querying only on 0x06 left the flood
@@ -544,49 +541,28 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
 // Applies the four 32-bit zone bitmasks to ZoneManager, updating the open
 // state of each registered zone.  A bit set means the zone is faulted/open.
 void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zones) {
-  // We iterate through all zones known to ZoneManager and update each one
-  // whose open state differs from what the mask says.  ZoneManager exposes
-  // get_zone() by number, but we need to iterate all zones here.
-  // Rather than adding an iterator to ZoneManager we accept that this
-  // method calls set_zone_open() for every zone whose state changes, and
-  // ZoneManager handles the publish internally.
-  //
   // Zones are numbered 1-based; mask[0] covers zones 1-32, etc.
-  // We check zones up to 128; unregistered zones are silently skipped
-  // by ZoneManager::set_zone_open().
-
-  for (uint8_t z = 1; z <= 128; z++) {
-    // Zones driven by a direct path -- a CC1101 sensor, or an emulated
-    // zone fed from Home Assistant -- are never driven from here.
-    //
-    // The fault list is stale by construction.  The panel broadcasts
-    // roughly 0.9 s after the event, the query then waits for an F6
-    // poll of our address (measured at 1.7-1.9 s, and the poll interval
-    // itself is 2.6-3.1 s), and the reply follows ~0.1 s later.  So the
-    // answer describes the bus as it was some 2.7 s ago, and longer if
-    // the query just missed a slot.  The direct path already published
-    // the truth within milliseconds.
-    //
-    // ZoneManager::set_zone_open() does hold a 3 s suppression window
-    // against exactly this, but 2.7 s of unavoidable latency inside a
-    // 3 s guard is not a margin worth relying on -- and once a zone has
-    // a direct path there is nothing the AUI answer can contribute
-    // even when it happens to agree.  Skipping outright is both safer
-    // and cheaper than racing.
-    if (zones.zone_has_direct_path(z))
-      continue;
-
-    uint8_t bank = (z - 1) / 32;
-    uint8_t bit = (z - 1) % 32;
-    bool faulted = (mask[bank] >> bit) & 0x01u;
-
-    // set_zone_open() is a no-op for unregistered, inactive, or
-    // already-matching zones, and stamps the timestamp itself.
-    // Going through it keeps every zones_ mutation under zone_mutex_.
-    if (faulted)
-      zones.touch_zone_time(z);
-    zones.set_zone_open(z, faulted);
-  }
+  // ZoneManager::apply_fault_mask() walks the registered zones once under a
+  // single lock and, for each, does what set_zone_open() would: faulted
+  // zones are opened and have their time refreshed, the rest closed.
+  //
+  // Zones driven by a direct path -- a CC1101 sensor, or an emulated
+  // zone fed from Home Assistant -- are never driven from here.
+  //
+  // The fault list is stale by construction.  The panel broadcasts
+  // roughly 0.9 s after the event, the query then waits for an F6
+  // poll of our address (measured at 1.7-1.9 s, and the poll interval
+  // itself is 2.6-3.1 s), and the reply follows ~0.1 s later.  So the
+  // answer describes the bus as it was some 2.7 s ago, and longer if
+  // the query just missed a slot.  The direct path already published
+  // the truth within milliseconds.
+  //
+  // set_zone_open() does hold a 3 s suppression window against exactly
+  // this, but 2.7 s of unavoidable latency inside a 3 s guard is not a
+  // margin worth relying on -- and once a zone has a direct path there is
+  // nothing the AUI answer can contribute even when it happens to agree.
+  // Skipping outright is both safer and cheaper than racing.
+  zones.apply_fault_mask(mask);
 
   // Keep the combined Zone Status sensor in step with the per-zone ones;
   // otherwise it lags until the next F7 refresh (about 3 s in testing).

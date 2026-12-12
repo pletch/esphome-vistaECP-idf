@@ -153,18 +153,6 @@ class ZoneManager {
   //   set_zone_check(true) clears open and alarm.
   // -------------------------------------------------------------------
 
-  // True when this zone's state is maintained by a direct path: the
-  // CC1101 receiver through on_rf_direct(), or a Home Assistant service
-  // call through on_zone_direct() for an emulated zone.  Both stamp
-  // last_direct_time; a zone that has never been touched by either
-  // reports false.
-  //
-  // Such a zone must not be driven by the AUI fault list at all.  That
-  // answer is a poll cycle stale by construction -- see the note on
-  // AUIManager::apply_zone_fault_masks() -- and the direct path already
-  // knows the truth sooner.  Takes zone_mutex_.
-  bool zone_has_direct_path(uint8_t zone_number) const;
-
   // Refresh a zone's last-activity timestamp (used to defer TTL expiry
   // while the panel is still reporting the zone).  Takes zone_mutex_ —
   // callers must not hold a raw Zone* across this call.
@@ -175,6 +163,23 @@ class ZoneManager {
   void assign_partition(uint8_t zone_number, uint8_t partition);
 
   void set_zone_open(uint8_t zone_number, bool open);
+
+  // Drive every registered zone without a direct path from a 128-zone fault
+  // mask (mask[0] bit 0 = zone 1), as set_zone_open() would, under a single
+  // lock: faulted zones are opened and have their time refreshed, the rest
+  // are closed.
+  //
+  // A zone has a direct path once the CC1101 receiver (on_rf_direct()) or a
+  // Home Assistant service call for an emulated zone (on_zone_direct()) has
+  // stamped its last_direct_time.  Such a zone is skipped: a fault list is a
+  // poll cycle stale by construction -- see the note on
+  // AUIManager::apply_zone_fault_masks_() -- and the direct path already
+  // knows the truth sooner.
+  void apply_fault_mask(const uint32_t mask[4]);
+
+  // Refresh the time of every registered zone set in the mask, deferring
+  // its TTL expiry, under a single lock.
+  void touch_zones_in_mask(const uint32_t mask[4]);
   void set_zone_bypass(uint8_t zone_number, bool bypass);
   void set_zone_alarm(uint8_t zone_number, bool alarm);
   void set_zone_check(uint8_t zone_number, bool check);
@@ -354,6 +359,7 @@ class ZoneManager {
   // Publish the combined zone-status string if it differs from the last
   // one sent.  Caller must hold zone_mutex_.
   void publish_zone_status_if_changed_();
+  void set_zone_open_locked_(Zone &z, bool open, int64_t now);
   void reconcile_with_lights_(Zone &z, const LightStates &partition_lights);
 
   // Apply the low-battery bit of an RF heartbeat to the sensor's zone,

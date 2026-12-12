@@ -293,19 +293,56 @@ void ZoneManager::set_zone_open(uint8_t zone_number, bool open) {
   Zone *z = zone_if_flag_differs_(zone_number, &Zone::open, open);
   if (z == nullptr)
     return;
-  const int64_t now = esp_timer_get_time();
-  if ((now - z->last_direct_time) < K_DIRECT_SUPPRESS_US) {
+  set_zone_open_locked_(*z, open, esp_timer_get_time());
+}
+
+// Caller holds zone_mutex_ and has checked that z is active and z.open
+// differs from open.
+void ZoneManager::set_zone_open_locked_(Zone &z, bool open, int64_t now) {
+  if ((now - z.last_direct_time) < K_DIRECT_SUPPRESS_US) {
     // The direct path has recently published authoritative state to HA.
     // A stale F7 (panel display not yet updated by the ECP echo) must not
     // overwrite it — drop the update silently.
-    ESP_LOGD(TAG, "set_zone_open suppressed for zone %d (direct path active)", zone_number);
+    ESP_LOGD(TAG, "set_zone_open suppressed for zone %d (direct path active)", z.zone);
     return;
   }
-  z->open = open;
-  z->check = false;   // open and check are mutually exclusive
-  z->bypass = false;  // opening clears bypass
-  z->time = now;
-  publish_zone_(z);
+  z.open = open;
+  z.check = false;   // open and check are mutually exclusive
+  z.bypass = false;  // opening clears bypass
+  z.time = now;
+  publish_zone_(&z);
+}
+
+// Bit n-1 of the 128-bit mask (mask[0] = zones 1-32, ...) is zone n.
+static bool zone_in_mask(const uint32_t mask[4], uint16_t zone) {
+  if (zone < 1 || zone > 128)
+    return false;
+  return ((mask[(zone - 1) / 32] >> ((zone - 1) % 32)) & 0x01u) != 0;
+}
+
+void ZoneManager::apply_fault_mask(const uint32_t mask[4]) {
+  ZoneMutexGuard guard(zone_mutex_);
+  const int64_t now = esp_timer_get_time();
+  for (auto &z : zones_) {
+    // Zones with a direct path are never driven by a fault list; see
+    // AUIManager::apply_zone_fault_masks_().
+    if (!z.active || z.last_direct_time != 0)
+      continue;
+    const bool faulted = zone_in_mask(mask, z.zone);
+    if (faulted)
+      z.time = now;  // re-reported: defer TTL expiry
+    if (z.open != faulted)
+      set_zone_open_locked_(z, faulted, now);
+  }
+}
+
+void ZoneManager::touch_zones_in_mask(const uint32_t mask[4]) {
+  ZoneMutexGuard guard(zone_mutex_);
+  const int64_t now = esp_timer_get_time();
+  for (auto &z : zones_) {
+    if (zone_in_mask(mask, z.zone))
+      z.time = now;
+  }
 }
 
 void ZoneManager::set_zone_bypass(uint8_t zone_number, bool bypass) {
@@ -680,15 +717,6 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
 // Records last_direct_time so that both on_expander_zone_packet() and
 // on_rf_zone_packet() will suppress the later ECP-path echo.
 // ---------------------------------------------------------------------------
-
-bool ZoneManager::zone_has_direct_path(uint8_t zone_number) const {
-  ZoneMutexGuard guard(zone_mutex_);
-
-  // get_zone() is non-const only because it hands back a mutable Zone*;
-  // nothing here mutates, and the mutex is held for the lookup.
-  const Zone *z = const_cast<ZoneManager *>(this)->get_zone(zone_number);
-  return z != nullptr && z->active && z->last_direct_time != 0;
-}
 
 void ZoneManager::on_zone_direct(uint8_t zone_number, bool fault) {
   ZoneMutexGuard guard(zone_mutex_);
