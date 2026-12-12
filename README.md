@@ -19,6 +19,7 @@ An [ESPHome](https://esphome.io) external component that interfaces directly wit
 - Zone expansion emulation via expander board emulation
 - RF receiver emulation (5881ENH compatible) supporting both virtual software-defined RF zones and physical Honeywell 5800-series 345 MHz wireless sensors when combined with an inexpensive CC1101 sub-GHz transceiver; includes a direct fast-path that publishes RF sensor state to Home Assistant immediately on packet receipt, eliminating the 50–500 ms delay introduced by the panel's ECP polling cycle
 - Long Range Radio (LRR) monitoring emulation
+- Zone status taken from the best source the panel offers: the RIS (Total Connect) status table (F8) where the panel sends it, then the AUI interface, then the keypad display — see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined)
 - AUI interface for faster hardwired zone closure reporting and automatic panel clock sync
 - Multi-partition support (up to 8 partitions)
 - System status: armed state, ready, trouble, alarm, fire, AC power, battery
@@ -199,6 +200,31 @@ Install the JS file as a local resource in Home Assistant (Dashboards → Resour
 
 ---
 
+## How zone and alarm state is determined
+
+The panel reports zone and alarm state in up to three ways. The component uses all that are present, trusting the most direct one:
+
+1. **RIS status table (F8)** — the panel's Remote Interactive Services (Total Connect 2.0) status records, sent to address 25 on the keypad bus. No configuration is needed: the component reads them whenever the panel sends them.
+   - **Zone faults:** record `03` is a bitmap of every faulted zone, pushed whenever a zone opens or closes. Once it has been seen, zone open/close comes straight from it; nothing has to be inferred from the display.
+   - **Alarm reset:** an alarm-view record reports each partition's alarm status, and its clear ends the component's alarm hold (below) as soon as the panel resets the alarm.
+   - **Which panels send it:** VISTA-20P revision 10 and later always send it. On revisions 9.12 and 9.18 it is turned on by the second entry of field `*91` (`2` = on, `0` = off). Earlier revisions do not support RIS. It does not need a Total Connect subscription or communicator.
+2. **AUI (touchscreen) traffic** — with `aui_addr` set, the component queries the panel for faulted zones as an AUI device and reads the panel's zone broadcasts to touchscreens. The panel's "all zones clear" broadcast is honored whenever it is seen, even with `aui_addr: 0`, as long as some AUI device is enabled in `*189` (with none enabled the panel sends no broadcasts). Speeds up zone closure for hardwired zones when F8 is absent.
+3. **Keypad display messages (F7)** — the fallback every panel supports. Zone faults come from the rotating `FAULT nn` / `CHECK nn` / `ALARM nn` / `FIRE nn` messages, including zones 100 and above (taken from the message text). A zone stays open while its message keeps reappearing and closes when the panel reports Ready or after `ttl` without it. With no AUI address and no F8, a zone shown in an `ALARM` message also counts as open, so alarms on zones such as flood sensors reach Home Assistant.
+
+RF sensors heard by the CC1101 receiver or a monitored RF receiver are also published directly from the radio packet, ahead of any of the above.
+
+### Alarm hold
+
+While an alarm is in memory the keypad rotates its alarm message with others (for example `FIRE 16` / `LOBAT 13`), so the alarm flag in the display frames turns on and off every few seconds. The component holds the partition's `alarm` sensor (and the zone's `A` status) on from the first alarm frame until the first of:
+
+- the RIS alarm-view record reports the partition clear (when F8 is present);
+- the display goes round without the alarm message — a message comes back after a different one was shown in between, or a single message fills three frames in a row over at least 8 seconds;
+- `ttl` seconds pass with no alarm frame.
+
+In testing on a VISTA-20P this cleared the alarm 7–9 seconds after the panel reset it, against 30 seconds with the TTL alone.
+
+---
+
 ## YAML Configuration Reference
 
 ### `vista_alarm_panel:` component
@@ -237,11 +263,11 @@ vista_alarm_panel:
 | `access_code` | Optional | string | `""` | Alarm code for arming/disarming. Typically defined in `secrets.yaml`. |
 | `quickarm` | Optional | boolean | false | When true, arm commands are sent as `#N` (quick-arm) without an access code prefix. Disarm always requires a code regardless of this setting. |
 | `default_partition` | Optional | int | 1 | Main partition number. |
-| `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
+| `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Panels that send the RIS status table (F8) report zones more directly still; see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined). Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
 | `aui_auto_clock_sync` | Optional | boolean | false | Automatically sync panel clock from ESPHome time. Requires `aui_addr` to be set. Initial sync occurs 2 minutes after boot, then every 6 hours. |
 | `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. Set to -1 or omit to disable. |
 | `uart_2` | Optional | int | -1 | Hardware UART number for monitor pin. Disabled if `monitor_pin` is -1. |
-| `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status before expiring. Used when `monitor_pin` is not configured. |
+| `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). |
 | `lrr_supervisor` | Optional | boolean | false | Enable Long Range Radio emulation for decoding monitoring status updates. Do not enable if a physical LRR is present in the system. |
 | `rf_receiver_emulation` | Optional | boolean | false | Enable RF receiver (5881ENH) emulation. Required for both virtual software-defined RF zones and for CC1101 hardware reception from physical Honeywell 5800-series sensors. Do not enable if a physical RF receiver is already present — the panel supports only one RF receiver. Provides more virtual zone capacity on older SE panels than expander board emulation. RF receiver support must be enabled in older SE panels via *22 panel configuration option. |
 | `rf_receiver_addr` | Optional | int | 0 | Address for emulated RF receiver. Only valid address on Vista 15/20 is 0. |
@@ -255,6 +281,7 @@ vista_alarm_panel:
 | `rf_heartbeat_external` | Optional | boolean | false | Controls how supervision heartbeats are sent for virtual (emulated) RF zones. When `false` (default), the component automatically emits a heartbeat for each virtual RF zone every 70–90 minutes so the panel retains the zone's enrollment. When `true`, internal heartbeat emission is suppressed and heartbeats must be driven externally by calling the `set_rf_zone_heartbeat` Home Assistant service from an automation. Use external mode when you want an HA automation to control exactly when heartbeats fire — for example, to integrate with a watchdog or to couple heartbeat timing to real-world sensor liveness. The `set_rf_zone_heartbeat` service is available regardless of this setting. |
 | `legacy_protocol` | Optional | boolean | false | Enable older protocol for Vista 15SE / 20SE panels. |
 | `debug_logging` | Optional | boolean | false | Enable verbose ECP packet logging. Requires ESPHome logger level `DEBUG` or higher. |
+| `debug_rf_inject` | Optional | boolean | false | Register the `debug_send_rf_message` Home Assistant service, which sends the panel an arbitrary RF message through the emulated receiver (see [`debug_send_rf_message`](#debug_send_rf_message)). Requires `rf_receiver_emulation: true`; config validation rejects it otherwise. **For testing only** — the panel treats injected messages as real. |
 | `debug_pulsing` | Optional | boolean | false | Use ESP32 RMT peripheral to capture raw bus pulse timings to the log. Output begins 60 seconds after startup. Automatically disables CC1101 support. **Do not enable for normal use.** |
 
 ---
@@ -439,7 +466,7 @@ text_sensor:
 | `zone` | Yes (+ `zone:`) | Per-zone status string. Values: `O`=open, `B`=bypass, `T`=trouble/check, `A`=alarm |
 | `zone_status` | No | Combined status string for all zones with active states |
 | `lrr_messages` | No | Long Range Radio status messages (requires `lrr_supervisor: true`) |
-| `rf_messages` | No | RF device messages (requires `rf_receiver_emulation: true`, a CC1101 hardware receiver, or a physical RF receiver monitored via `monitor_pin`). Format: `<serial>:0x<status>` — e.g. `"231357:0x80"` where the status byte encodes loop bits [7,6,5,4], low battery [1], and heartbeat [2,0]. When using the CC1101 hardware receiver, RSSI is appended: `<serial>:0x<status>:<rssi>dBm` — e.g. `"231357:0x80:-65dBm"`. |
+| `rf_messages` | No | RF device messages (requires `rf_receiver_emulation: true`, a CC1101 hardware receiver, or a physical RF receiver monitored via `monitor_pin`). Format: `<serial>:0x<status>` — e.g. `"231357:0x80"` where the status byte encodes loop bits [7,6,5,4], heartbeat [2], and low battery [0]. When using the CC1101 hardware receiver, RSSI is appended: `<serial>:0x<status>:<rssi>dBm` — e.g. `"231357:0x80:-65dBm"`. |
 
 ---
 
@@ -460,6 +487,7 @@ The component registers the following services in Home Assistant under the ESPHo
 | `set_panel_time` | _(none)_ | Sync the panel clock from ESPHome time (requires `aui_addr`). |
 | `set_zone_fault` | `zone` (int), `fault` (bool) | Set or clear the fault state for an emulated zone. Publishes to HA immediately via the direct fast-path and forwards the fault to the panel over the ECP bus. |
 | `set_rf_zone_heartbeat` | `zone` (int), `fault` (bool) | Send an RF supervision heartbeat for a virtual RF zone. See below. |
+| `debug_send_rf_message` | `serial` (int), `status` (int) | Debug only, registered when `debug_rf_inject: true`. Send the panel one RF message for any transmitter serial. See below. |
 
 ### `set_rf_zone_heartbeat`
 
@@ -491,6 +519,27 @@ automation:
 ```
 
 > **Note:** `set_rf_zone_heartbeat` also resets the internal timer regardless of `rf_heartbeat_external` mode, so switching back to internal mode will not cause an immediate spurious heartbeat fire.
+
+### `debug_send_rf_message`
+
+Registered only when `debug_rf_inject: true` is set (which requires `rf_receiver_emulation: true`). It hands the panel one RF message — a transmitter serial and a raw status byte — through the emulated receiver, exactly as a packet heard by the CC1101 would be relayed. Use it to check how the panel handles a condition that is hard to produce with a real sensor, such as a low battery or a supervision check-in.
+
+**Parameters:**
+- `serial` — the transmitter serial number as enrolled in the panel (decimal, 1–1048575)
+- `status` — the status byte (decimal, 0–255), built from these bits:
+
+| Bit | Value | Meaning |
+|---|---|---|
+| 7 | `0x80` (128) | Loop 1 open |
+| 5 | `0x20` (32) | Loop 2 open |
+| 4 | `0x10` (16) | Loop 3 open |
+| 6 | `0x40` (64) | Loop 4 open |
+| 2 | `0x04` (4) | Supervision check-in |
+| 0 | `0x01` (1) | Low battery |
+
+For example `5` (`0x05`) is an idle check-in reporting low battery: on a VISTA-20P it makes the keypad show `LOBAT nn`. `4` is a normal idle check-in. Include the loop bit of the zone's enrolled loop to report it open — `5` on a loop 1 sensor that is actually open would close the zone at the panel.
+
+> **Warning:** the panel treats injected messages as genuine. They can fault or restore zones (and trigger an alarm when armed), and a check-in resets the panel's supervision timer for that transmitter. Home Assistant is not updated directly; zones follow when the panel reacts. Turn `debug_rf_inject` off when you are done.
 
 ---
 

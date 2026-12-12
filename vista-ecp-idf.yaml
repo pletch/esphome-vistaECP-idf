@@ -58,6 +58,10 @@ vista_alarm_panel:
   # Do NOT enable if a physical RF receiver is already present -- Vista panels support only one.
   rf_receiver_emulation: "false"  # set to true to enable RF receiver emulation
   rf_receiver_addr: "0"   # Only valid address on Vista 15/20 is 0
+  # Testing only: registers the debug_send_rf_message HA action, which sends the panel an
+  # arbitrary RF message (serial + status byte) through the emulated receiver.  The panel
+  # treats it as genuine.  Requires rf_receiver_emulation: true.  See README.
+  # debug_rf_inject: "false"
 
   # CC1101 Hardware RF Receiver - enables real-time OOK reception from physical
   # Honeywell 5800-series wireless sensors (door contacts, PIR motion, smoke, etc.)
