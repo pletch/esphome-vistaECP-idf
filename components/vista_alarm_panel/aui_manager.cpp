@@ -610,6 +610,10 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
       break;
   }
 
+  // Event-log entries share the fault list's header ("P1 12/11 ...");
+  // the dispatcher's AUI decode logs those.
+  if (sum == 23 && f2data[0] == 'P' && f2data[1] >= '0' && f2data[1] <= '9' && f2data[2] == ' ')
+    return;
   if (f2data[0] > 0x19 && f2data[0] < 0x80)
     ESP_LOGI(TAG, "AUI target:%d  type:%s  data:%s", target, type_str, f2data);
   else if (sum == 4)

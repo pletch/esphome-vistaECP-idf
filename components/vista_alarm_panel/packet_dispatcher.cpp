@@ -24,6 +24,7 @@
 #include "LRR_strings.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <sys/time.h>
@@ -56,6 +57,32 @@ static int zone_from_prompt(const char *p) {
   return n;
 }
 
+// Contact ID event as text: "CID_3383: Sensor tamper on 13 is Cleared,
+// Partition 1".  Shared by the LRR sensor and the AUI event-log decode, so
+// an entry read back from the panel's log matches what the communicator
+// reported.  partition 0 omits the partition.
+static void format_cid(char *msg, size_t n, uint8_t qual, int c, int data, uint8_t partition) {
+  const char *qual_str;
+  if (c < 400) {
+    qual_str = (qual == 3) ? " is Cleared" : "";
+  } else if (c == 570) {
+    qual_str = (qual == 1) ? " is Active" : " is Cleared";
+  } else {
+    qual_str = (qual == 1) ? " is Restored" : "";
+  }
+
+  const char *lrr_str = lrr_msg_lookup(c);
+
+  // lrr_str[0] is 'Z' for zone events, otherwise user events.
+  const char *uf = (lrr_str[0] == 'Z') ? "on" : "by user";
+
+  if (partition) {
+    snprintf(msg, n, "CID_%d%03d: %s %s %d%s, Partition %d", qual, c, &lrr_str[1], uf, data, qual_str, partition);
+  } else {
+    snprintf(msg, n, "CID_%d%03d: %s %s %d%s", qual, c, &lrr_str[1], uf, data, qual_str);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------
@@ -79,6 +106,10 @@ void PacketDispatcher::dispatch_one() {
     return;
 
   print_packet_(payload, type, src, size);
+#ifdef DEBUG_LOG
+  if (src == 0xF2)
+    log_aui_traffic_(payload, size, type);
+#endif
 
   // Yellow-wire packets (type 0) are the primary panel-to-keypad stream.
   if (type == 0) {
@@ -434,29 +465,8 @@ void PacketDispatcher::handle_lrr_packet_(const char *payload, int size) {
   if (c == 0)
     return;
 
-  // Qualifier suffix.
-  const char *qual_str;
-  if (c < 400) {
-    qual_str = (qual == 3) ? " is Cleared" : "";
-  } else if (c == 570) {
-    qual_str = (qual == 1) ? " is Active" : " is Cleared";
-  } else {
-    qual_str = (qual == 1) ? " is Restored" : "";
-  }
-
-  const char *lrr_str = lrr_msg_lookup(c);
-
-  // lrr_str[0] is 'Z' for zone events, otherwise user events.
-  const char *uf = (lrr_str[0] == 'Z') ? "on" : "by user";
-  const std::string zn = std::to_string(data);
-
   char msg[100];
-  if (partition) {
-    snprintf(msg, sizeof(msg), "CID_%d%03d: %s %s %s%s, Partition %d", qual, c, &lrr_str[1], uf, zn.c_str(), qual_str,
-             partition);
-  } else {
-    snprintf(msg, sizeof(msg), "CID_%d%03d: %s %s %s%s", qual, c, &lrr_str[1], uf, zn.c_str(), qual_str);
-  }
+  format_cid(msg, sizeof(msg), qual, c, data, partition);
 
   if (cfg_.lrr_sensor != nullptr)
     cfg_.lrr_sensor->process(msg);
@@ -569,5 +579,294 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
     ESP_LOGD(TAG, "%s %s", s2, hex);
   }
 }
+
+#ifdef DEBUG_LOG
+// ---------------------------------------------------------------------------
+// Passive AUI decode (debug log only)
+//
+// Puts readable lines beside the hex for touchscreen traffic.  It only
+// listens: nothing here sends on the bus or changes state.  The meanings
+// below were worked out from captures on a VISTA-20P rev 10 with two
+// touchscreens (December 2026); codes not yet seen print in hex.
+//
+// Touchscreen -> panel, the reply to its F6 poll:
+//   byte 0  sequence (top two bits) | 0x20 for a query | keypad address
+//   byte 1  length of the rest, checksum included
+//   Query:  00, sequence2, command, 1 byte, then text: 0xF5 is "=" and
+//           0xFB is ";", ending in a two-letter verb.  "EI=0;EJ=14;EC=1;Cl"
+//           reads event-log entry 1 (the newest); "...;Ca" counts entries.
+//           EI is the partition (0 = all), EJ the category (14 = all,
+//           7 = arming and disarming).
+//           "b EI=1;EJ=n;EC=1;Cl" asks for a zone list: EJ 2 = faulted
+//           (the query our own AUI address sends), 5 = bypassed.
+//           A command such as a bypass carries the user code in plain
+//           text after 88 EC; it is masked here.
+//   Keys:   console-mode key codes, the same ones our keypad sends.
+//
+// Panel -> touchscreen (F2):
+//   FE FE EC a b 01 d       answer to the 10 s status poll: a = arming,
+//                           b = ready, d = the condition on show
+//   c 02 EC=1;El= EC a b 01 d
+//                           the same, broadcast to every touchscreen on
+//                           each change (AUIManager reads d as "kind")
+//   FE FE FE FE EC "P1 ..." an event-log entry, e.g.
+//                           "P1 12/11 09:27PM R383 Z013"
+//   FE FE FE FE [EC 10 00 17]
+//                           a zone list, here 10 and 17; empty without EC
+//   FE FE FE EC 10 00 1 00 3 00 PATIO DOOR
+//                           a zone record from "b EI=p;EC=n;Cl", entry n
+//                           of partition p's zone table: zone, zone type,
+//                           input kind (1 hardwired, 3 wireless, 5 keyfob
+//                           button, 9 keypad panic, 0 device), name.  The
+//                           touchscreens read the whole table after the
+//                           panel leaves program mode.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The touchscreens' routine traffic -- status polls and their answers,
+// the status broadcast, the clock and keep-alive queries -- runs to about
+// 12 lines a minute with two touchscreens.  It logs under its own tag so
+// it can be silenced alone ("logs: vista-aui-poll: INFO") while the rarer
+// lines (commands, lists, zone records, event log, keys) stay on.
+constexpr const char *TAG_POLL = "vista-aui-poll";
+
+uint8_t aui_target(uint8_t bits) {
+  switch (bits) {
+    case 0x40:
+      return 6;
+    case 0x20:
+      return 5;
+    case 0x04:
+      return 2;
+    case 0x02:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+const char *aui_arming_name(uint8_t v) {
+  switch (v) {
+    case 0x01:
+      return "disarmed";
+    case 0x02:
+      return "armed away";
+    default:
+      return nullptr;
+  }
+}
+
+const char *aui_condition_name(uint8_t v) {
+  switch (v) {
+    case 0x01:
+      return "normal";
+    case 0x02:
+      return "exit delay";
+    case 0x03:
+      return "entry delay";
+    case 0x04:
+      return "burglary alarm";
+    case 0x05:
+      return "check/trouble";
+    case 0x06:
+      return "zone faulted";
+    case 0x07:
+      return "fire";
+    case 0x0B:
+      return "low battery";
+    default:
+      return nullptr;
+  }
+}
+
+char aui_key_char(uint8_t k) {
+  if (k <= 9)
+    return static_cast<char>('0' + k);
+  switch (k) {
+    case 0x0A:
+      return '*';
+    case 0x0B:
+      return '#';
+    case 0x0C:
+      return 'F';
+    case 0x0D:
+      return 'M';
+    case 0x0E:
+      return 'P';
+    case 0x0F:
+      return 'G';
+    default:
+      return (k >= 0x1C && k <= 0x1F) ? static_cast<char>('A' + (k - 0x1C)) : '?';
+  }
+}
+
+}  // namespace
+
+void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type) {
+  const auto *p = reinterpret_cast<const uint8_t *>(payload);
+
+  if (type != 0) {
+    // Touchscreen -> panel.  Size counts the address, length and checksum.
+    if (size < 4 || p[1] + 2 != size)
+      return;
+    const uint8_t addr = p[0] & 0x1F;
+    const int end = size - 1;  // checksum
+
+    if ((p[0] & 0x20) == 0) {
+      char keys[2 * 16 + 1];
+      size_t k = 0;
+      for (int i = 2; i < end && k + 2 < sizeof(keys); i++) {
+        keys[k++] = aui_key_char(p[i]);
+        keys[k++] = ' ';
+      }
+      keys[k > 0 ? k - 1 : 0] = '\0';
+      ESP_LOGD(TAG, "AUI %d keys: %s", addr, keys);
+      return;
+    }
+
+    if (size < 7)
+      return;
+    char text[48];
+    size_t t = 0;
+    bool code = false;  // inside the user code that follows 88 EC
+    for (int i = 6; i < end && t + 5 < sizeof(text); i++) {
+      if (p[i] == 0xEC && i > 6 && p[i - 1] == 0x88)
+        code = true;
+      else if (code && !(p[i] >= '0' && p[i] <= '9'))
+        code = false;
+      if (code && p[i] >= '0' && p[i] <= '9')
+        text[t++] = '*';
+      else if (p[i] == 0xF5)
+        text[t++] = '=';
+      else if (p[i] == 0xFB)
+        text[t++] = ';';
+      else if (p[i] >= 0x20 && p[i] < 0x7F)
+        text[t++] = static_cast<char>(p[i]);
+      else
+        t += static_cast<size_t>(snprintf(text + t, sizeof(text) - t, "<%02X>", p[i]));
+    }
+    text[t] = '\0';
+    // Remember which list was asked for: the answer does not say.
+    const char *ej = strstr(text, "EJ=");
+    if (ej != nullptr)
+      aui_last_list_[addr & 0x07] = static_cast<uint8_t>(atoi(ej + 3));
+    const uint8_t cmd = p[4];
+    const bool routine = strcmp(text, "CC") == 0 || strcmp(text, "EC=1;Cl") == 0 || strcmp(text, "EC=3;Cl") == 0;
+    const char *tag = routine ? TAG_POLL : TAG;
+    if (cmd >= 0x20 && cmd < 0x7F)
+      ESP_LOGD(tag, "AUI %d query: %c %s", addr, cmd, text);
+    else
+      ESP_LOGD(tag, "AUI %d query: <%02X> %s", addr, cmd, text);
+    return;
+  }
+
+  // Panel -> touchscreen.
+  if (size < 13 || p[0] != 0xF2)
+    return;
+  const uint8_t target = aui_target(p[2]);
+
+  // Zone list: FE FE FE FE, then EC and the zones (00-separated), or
+  // nothing when the list is empty.
+  if (p[8] == 0xFE && p[9] == 0xFE && p[10] == 0xFE && p[11] == 0xFE &&
+      (size == 13 || (p[12] == 0xEC && p[13] >= '0' && p[13] <= '9'))) {
+    char zones[48];
+    size_t z = 0;
+    for (int i = 13; i < size - 1 && z + 2 < sizeof(zones); i++)
+      zones[z++] = p[i] == 0x00 ? ' ' : static_cast<char>(p[i]);
+    zones[z] = '\0';
+    const uint8_t list = aui_last_list_[target & 0x07];
+    const char *name = list == 2 ? "faulted" : list == 5 ? "bypassed" : nullptr;
+    if (name != nullptr)
+      ESP_LOGD(TAG, "AUI %d %s zones: %s", target, name, z > 0 ? zones : "none");
+    else
+      ESP_LOGD(TAG, "AUI %d zone list EJ=%d: %s", target, list, z > 0 ? zones : "none");
+    return;
+  }
+
+  // Zone record: FE FE FE EC, then zone, type, input kind and name,
+  // 00-separated (the name is absent for keyfob buttons and panics).
+  if (p[8] == 0xFE && p[9] == 0xFE && p[10] == 0xFE && p[11] == 0xEC && p[12] >= '0' && p[12] <= '9') {
+    const char *field[4] = {"", "", "", ""};
+    char rec[48];
+    int nf = 0;
+    int r = 0;
+    field[nf++] = rec;
+    for (int i = 12; i < size - 1 && r + 1 < static_cast<int>(sizeof(rec)); i++) {
+      if (p[i] == 0x00) {
+        rec[r++] = '\0';
+        if (nf < 4)
+          field[nf++] = &rec[r];
+      } else {
+        rec[r++] = static_cast<char>(p[i]);
+      }
+    }
+    rec[r] = '\0';
+    ESP_LOGD(TAG, "AUI %d zone record: zone %s, type %s, input %s, \"%s\"", target, field[0], field[1], field[2],
+             field[3]);
+    return;
+  }
+
+  if (size < 15)
+    return;
+
+  // The fixed 01 and small codes tell a status answer from configuration
+  // replies of the same length read after program mode ("30 00 34 39").
+  const bool poll_answer =
+      p[8] == 0xFE && p[9] == 0xFE && p[10] == 0xEC && p[1] == 0x0E && p[13] == 0x01 && p[11] < 0x20 && p[14] < 0x20;
+  const bool broadcast = p[8] == 0x63 && p[1] == 0x16 && size >= 24 && p[18] == 0xEC && p[21] == 0x01;
+  if (poll_answer || broadcast) {
+    const uint8_t now[3] = {poll_answer ? p[11] : p[19], poll_answer ? p[12] : p[20], poll_answer ? p[14] : p[22]};
+
+    char arming[16];
+    char ready[16];
+    char cond[24];
+    const char *a = aui_arming_name(now[0]);
+    const char *c = aui_condition_name(now[2]);
+    if (a != nullptr)
+      snprintf(arming, sizeof(arming), "%s", a);
+    else
+      snprintf(arming, sizeof(arming), "arming %02X", now[0]);
+    if (now[1] == 0x01 || now[1] == 0x02)
+      snprintf(ready, sizeof(ready), "%s", now[1] == 0x01 ? "ready" : "not ready");
+    else
+      snprintf(ready, sizeof(ready), "ready %02X", now[1]);
+    if (c != nullptr)
+      snprintf(cond, sizeof(cond), "%s", c);
+    else
+      snprintf(cond, sizeof(cond), "condition %02X", now[2]);
+    if (broadcast)
+      ESP_LOGD(TAG_POLL, "AUI broadcast status: %s, %s, %s", arming, ready, cond);
+    else
+      ESP_LOGD(TAG_POLL, "AUI %d status: %s, %s, %s", target, arming, ready, cond);
+    return;
+  }
+
+  if (p[8] == 0xFE && p[9] == 0xFE && p[10] == 0xFE && p[11] == 0xFE && p[12] == 0xEC && p[13] == 'P') {
+    char entry[32];
+    const int n = size - 14;  // text runs from byte 13 up to the checksum
+    if (n <= 0 || n >= static_cast<int>(sizeof(entry)))
+      return;
+    memcpy(entry, &p[13], n);
+    entry[n] = '\0';
+
+    unsigned part = 0;
+    int code = 0;
+    int who = 0;
+    char date[8];
+    char time_s[10];
+    char qual = 0;
+    char kind = 0;
+    if (sscanf(entry, "P%u %7s %9s %c%3d %c%3d", &part, date, time_s, &qual, &code, &kind, &who) == 7 &&
+        (qual == 'E' || qual == 'R')) {
+      char cid[100];
+      format_cid(cid, sizeof(cid), qual == 'E' ? 1 : 3, code, who, static_cast<uint8_t>(part));
+      ESP_LOGD(TAG, "AUI %d event log: %s %s %s", target, date, time_s, cid);
+    } else {
+      ESP_LOGD(TAG, "AUI %d event log: %s", target, entry);
+    }
+  }
+}
+#endif
 
 }  // namespace esphome::alarm_panel

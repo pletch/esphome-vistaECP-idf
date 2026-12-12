@@ -126,6 +126,16 @@ class PacketDispatcher {
   // -------------------------------------------------------------------
   void print_packet_(const char *cbuf, int type, int src, int len);
 
+#ifdef DEBUG_LOG
+  // Readable lines for touchscreen (AUI) traffic: their queries and
+  // keys, the panel's status answers, zone lists and records, and
+  // event-log entries.
+  // Listens only.  See the definition for the decoded layout.
+  void log_aui_traffic_(const char *payload, int size, int type);
+  // Last list category (EJ) each touchscreen asked for.
+  uint8_t aui_last_list_[8]{};
+#endif
+
   // -------------------------------------------------------------------
   // Members
   // -------------------------------------------------------------------
