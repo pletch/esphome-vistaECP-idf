@@ -409,7 +409,6 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // --- Battery / low-battery time tracking ---
   if (flags.low_battery && (flags.system_flag || flags.check)) {
     current_bat_state_ = true;
-    low_battery_time_ = now;
   }
 
   // --- Publish system state if changed ---
@@ -601,16 +600,6 @@ void PartitionManager::update_display_lines_(size_t kpi, const StatusFlags &flag
     text_sensors_[kpi].line1->process_if_changed(p1);
   if (text_sensors_[kpi].line2 != nullptr)
     text_sensors_[kpi].line2->process_if_changed(p2);
-}
-
-// ---------------------------------------------------------------------------
-// Battery decay — called from the main sensor-refresh path (formerly
-// refreshSensors). When the low-battery event has aged past TTL, clear it.
-// ---------------------------------------------------------------------------
-
-void PartitionManager::tick_battery_decay(int64_t ttl) {
-  if (current_bat_state_ && (esp_timer_get_time() - low_battery_time_) > ttl)
-    current_bat_state_ = false;
 }
 
 }  // namespace esphome::alarm_panel

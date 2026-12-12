@@ -93,13 +93,6 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   void set_ttl(uint32_t t) { ttl_ = static_cast<int64_t>(t) * 1000 * 1000; }
   void set_debug(uint8_t db) { debug_ = db; }
 
-  // rfSerialLookup is kept for API compatibility; the original used it
-  // as a lookup table for RF serial→zone mapping passed as a raw string.
-  // In the refactored design ZoneManager holds the mapping implicitly
-  // through register_zone(); this setter is a no-op retained so that
-  // generated code that calls it continues to compile.
-  void set_rf_serial_lookup(const char * /*rf*/) {}
-
   void set_rfr_emulation(bool rfr_emul, uint8_t rfr_addr) {
     rfr_emulation_enabled_ = rfr_emul;
     rfr_emulation_addr_ = rfr_addr;
@@ -215,6 +208,11 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   void set_zone_fault(int32_t zone, bool fault) { svc_set_zone_fault_(zone, fault); }
 
   void set_rf_zone_heartbeat(int32_t zone, bool fault) { svc_set_rf_zone_heartbeat_(zone, fault); }
+
+  // Send key presses to a partition, as the alarm_keypress_partition service.
+  void alarm_keypress_partition(std::string keys, int32_t partition) {
+    svc_alarm_keypress_partition_(std::move(keys), partition);
+  }
 
  private:
   // -------------------------------------------------------------------

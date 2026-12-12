@@ -18,10 +18,7 @@
 
 namespace esphome::alarm_panel {
 
-class VistaTextSensor : public text_sensor::TextSensor,
-                        public VistaEcpTextSensor,
-                        public DeferredEntity,
-                        public Parented<VistaESPHome> {
+class VistaTextSensor : public text_sensor::TextSensor, public VistaEcpTextSensor, public DeferredEntity {
  public:
   // Any task: record the text; it is published on the main loop.
   void process(const std::string &text) override;

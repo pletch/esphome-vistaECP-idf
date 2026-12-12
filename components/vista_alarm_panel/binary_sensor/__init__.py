@@ -229,7 +229,6 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     var = await binary_sensor.new_binary_sensor(config)
     hub = await cg.get_variable(config[CONF_ALARM_ID])
-    await cg.register_parented(var, hub)
 
     if CONF_ZONE in config:
         if CONF_RFSERIAL in config and CONF_RFLOOP in config:

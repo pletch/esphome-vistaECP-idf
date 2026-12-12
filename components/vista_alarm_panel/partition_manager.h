@@ -37,8 +37,8 @@ class VistaEcpTextSensor;
 //   3. Call register_*() for each sensor during ESPHome setup.
 //   4. Call process_status_flags() from PacketDispatcher on every F7
 //      (or assembled legacy SE equivalent).
-//   5. tick_battery_decay() is available for a sensor-refresh loop but is
-//      intentionally not wired up — see its declaration below.
+//   The panel low-battery flag latches until reboot; see the note in
+//   VistaESPHome::update().
 // -----------------------------------------------------------------------
 class PartitionManager {
  public:
@@ -102,15 +102,6 @@ class PartitionManager {
   // -------------------------------------------------------------------
   // Battery decay
   // -------------------------------------------------------------------
-
-  // Clears the low-battery flag once the event has aged past ttl
-  // microseconds; the change reaches bat_sensor_ on the next
-  // publish_light_states() comparison.
-  //
-  // NOT currently called by anything — see the note in
-  // VistaESPHome::update().  Wiring it to the zone ttl would flap the
-  // sensor against the panel's rotating low-battery system message.
-  void tick_battery_decay(int64_t ttl);
 
   // The panel's F8 partition status frame for this partition: whether it
   // reports an alarm (sounding or in memory).  A report of none ends an
@@ -219,7 +210,6 @@ class PartitionManager {
   // Battery state is managed here rather than inside LightStates
   // because it has independent decay timing separate from the F7 cycle.
   bool current_bat_state_{false};
-  int64_t low_battery_time_{0};
 
   // Timestamp of the last force-refresh cycle (every 5 minutes).
   int64_t last_force_refresh_{0};

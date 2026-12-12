@@ -60,7 +60,6 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     var = await text_sensor.new_text_sensor(config)
     hub = await cg.get_variable(config[CONF_ALARM_ID])
-    await cg.register_parented(var, hub)
 
     if CONF_ZONE in config:
         cg.add(hub.register_zone_text(var, config[CONF_PARTITION], config[CONF_ZONE]))

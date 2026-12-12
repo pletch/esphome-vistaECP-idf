@@ -113,9 +113,6 @@ void VistaESPHome::setup() {
   // published, including the initial states below.
   LoopPublisher::start();
 
-  // ESPHome main-loop update interval (connection watchdog).
-  set_update_interval(5000);
-
   // --- Register ESPHome API services ---
   register_service(&VistaESPHome::svc_set_panel_time_, "set_panel_time", {});
   register_service(&VistaESPHome::svc_alarm_keypress_, "alarm_keypress", {"keys"});
@@ -232,15 +229,13 @@ void VistaESPHome::loop() {
 }
 
 void VistaESPHome::update() {
-  // NOTE: PartitionManager::tick_battery_decay() is deliberately NOT
-  // called here.  Wiring it up would clear the low-battery flag 'ttl'
-  // after the last F7 that reported it (ttl defaults to 30 s), but the
-  // panel surfaces low battery as a rotating system message rather than
-  // a continuously-asserted flag, and F7 status frames arrive only
-  // every ~10 s — so the sensor would flap on and off with the message
-  // rotation.  Leaving it uncalled keeps the flag latched until reboot,
-  // which is the pre-existing behavior.  Needs a dedicated timeout
-  // matched to the panel's message cadence, not the zone TTL.
+  // NOTE: the panel low-battery flag is deliberately not timed out.
+  // Clearing it 'ttl' after the last F7 that reported it (ttl defaults to
+  // 30 s) would make it flap: the panel surfaces low battery as a rotating
+  // system message rather than a continuously-asserted flag, and F7 status
+  // frames arrive only every ~10 s.  The flag stays latched until reboot.
+  // A timeout would need to match the panel's message cadence, not the
+  // zone TTL.
 
   // Connection watchdog — log if no data has arrived in 30 seconds.
   if (!vistabus_.connected() && (esp_timer_get_time() - last_connection_check_) > 30LL * 1000 * 1000) {

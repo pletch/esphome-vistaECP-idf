@@ -15,10 +15,7 @@
 
 namespace esphome::alarm_panel {
 
-class VistaBinarySensor : public binary_sensor::BinarySensor,
-                          public VistaEcpBinarySensor,
-                          public DeferredEntity,
-                          public Parented<VistaESPHome> {
+class VistaBinarySensor : public binary_sensor::BinarySensor, public VistaEcpBinarySensor, public DeferredEntity {
  public:
   // Any task: record the state; it is published on the main loop.
   void process(bool triggered) override;
