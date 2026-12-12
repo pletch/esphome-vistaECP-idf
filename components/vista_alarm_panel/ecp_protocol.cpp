@@ -8,6 +8,8 @@
 // See COPYING.LESSER in the project root for details.
 
 #include "ecp_protocol.h"
+
+#include <algorithm>
 #include "vista_bus.h"
 
 VistaECP::VistaECP(VistaBus &vistabus) : vistabus_(vistabus) {}
@@ -51,10 +53,13 @@ void VistaECP::timer_isr_handler(void *task_handle) {
 // ---------------------------------------------------------------------------
 
 // Read up to 'len' bytes from the UART by waiting on the UART ISR event queue.
-// Each UART_DATA event yields exactly one byte.  UART_BREAK events (framing
-// errors on the ECP bus) are silently discarded; the ECP bus uses break
-// signaling for inter-frame gaps and they are not data.
-// Returns the number of bytes actually read (may be less than 'len' on timeout).
+// A UART_DATA event normally carries one byte, but if the ISR is serviced late
+// it posts one event for several (event.size); all of them are read, up to
+// 'len', so a frame read does not run out of events and leave a byte behind to
+// be taken for the next header.  UART_BREAK events (framing errors on the ECP
+// bus) are silently discarded; the ECP bus uses break signaling for
+// inter-frame gaps and they are not data.
+// Returns the number of bytes read (may be less than 'len' on timeout).
 int VistaECP::uart_read_bytes_event(uart_port_t uart_num, uint8_t *rxbuf, int len, int timeout, QueueHandle_t queue) {
   uart_event_t event;
   int bytes = 0;
@@ -62,10 +67,15 @@ int VistaECP::uart_read_bytes_event(uart_port_t uart_num, uint8_t *rxbuf, int le
     if (!(xQueueReceive(queue, (void *) &event, timeout) == pdPASS))
       break;
     switch (event.type) {
-      case UART_DATA:
-        uart_read_bytes(uart_num, &rxbuf[bytes], 1, 0);
-        bytes++;
+      case UART_DATA: {
+        const int want = std::min(std::max(static_cast<int>(event.size), 1), len - bytes);
+        const int got = uart_read_bytes(uart_num, &rxbuf[bytes], want, 0);
+        // An event whose bytes are already gone (after a uart_flush) still
+        // counts as one, as it always has: the 2400-baud "flush leading
+        // zero" reads depend on consuming exactly one event, on time.
+        bytes += got > 0 ? got : 1;
         break;
+      }
       case UART_BREAK:
         // Break condition — normal inter-frame gap on the ECP bus; ignore.
         break;
