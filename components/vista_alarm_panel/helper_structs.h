@@ -151,6 +151,25 @@ struct PartitionState {
   LightStates published_armed_states;
   int last_beeps{0};
   bool refresh_status{false};
+  // When a keypad frame last carried the alarm flag.  The panel rotates its
+  // display -- "FIRE 16", then "LOBAT 13", then back -- and only the alarm
+  // message carries the flag, so the alarm light is held across the rest of
+  // the rotation rather than following each frame.
+  int64_t last_alarm_frame_time{0};
+  // Keypad texts shown since the last alarm frame, used to tell when the
+  // display has gone round without the alarm message -- see
+  // process_status_flags().  quiet_last is the index of the latest frame's
+  // text; quiet_run_* count that text's frames in a row and when the run
+  // began.
+  static constexpr int k_quiet_prompts = 8;
+  char quiet_prompts[k_quiet_prompts][17]{};
+  int quiet_prompt_count{0};
+  int quiet_last{-1};
+  int quiet_run_frames{0};
+  int64_t quiet_run_start{0};
+  // Set when the panel's alarm-view F8 frame reports this partition clear;
+  // taken up by the next keypad frame.
+  bool alarm_view_clear{false};
 };
 
 struct Partition {

@@ -173,6 +173,13 @@ bool PartitionManager::is_armed(int partition_id) const {
 // legacy SE equivalent). Returns the kpi of the updated partition, or -1.
 // ---------------------------------------------------------------------------
 
+void PartitionManager::on_alarm_view_clear(uint8_t partition) {
+  for (auto &p : partitions_) {
+    if (p.partition == partition && p.partition_state.last_alarm_frame_time != 0)
+      p.partition_state.alarm_view_clear = true;
+  }
+}
+
 int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager &zones, int64_t ttl) {
   if (flags.partition == 0) {
     ESP_LOGW(TAG, "No keypad associated with received partition. Skipping.");
@@ -287,7 +294,75 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   }
 
   // --- Derive current light and system states ---
-  const LightStates current = decode_light_states_(flags);
+  LightStates current = decode_light_states_(flags);
+
+  // Hold the alarm light across a rotating display.  With a fire alarm and
+  // a low battery both pending, the keypad alternated "FIRE 16" (alarm flag
+  // set) and "LOBAT 13" (clear) every 4 s, and the partition Alarm sensor
+  // -- and the zone's AL flag, which refresh() clears with the light --
+  // flipped with every frame.  So an alarm frame starts a hold, which ends
+  // on the first of:
+  //   - the alarm-view F8 frame reporting the partition clear (RIS panels;
+  //     2.5 s after the last "FIRE 16" in testing);
+  //   - the keypad display going round without the alarm (see below);
+  //   - the TTL since the last alarm frame, which upstream (Dilbert66) uses
+  //     on its own (30 s).
+  PartitionState &ps = part.partition_state;
+  if (current.alarm) {
+    ps.last_alarm_frame_time = now;
+    ps.quiet_prompt_count = 0;
+    ps.quiet_last = -1;
+    ps.alarm_view_clear = false;  // the keypad says otherwise
+  } else if (ps.last_alarm_frame_time != 0) {
+    const char *reason = nullptr;
+    if (ps.alarm_view_clear) {
+      reason = "panel alarm view reports clear";
+    } else if (now - ps.last_alarm_frame_time >= ttl) {
+      reason = "TTL";
+    } else {
+      // The display has gone round without the alarm message when either
+      //   - a text comes back after a different one was shown in between
+      //     (a rotation of several messages), or
+      //   - one text has filled K_ALARM_STEADY_MIN_FRAMES frames in a row
+      //     over K_ALARM_STEADY_MIN_US (the display has settled on it).
+      // Time alone is not enough: a keypress makes the panel resend the
+      // current text, which during a FIRE 16 / LOBAT 13 rotation gave two
+      // LOBAT frames 3.4 s apart with the alarm still due next.
+      int i = 0;
+      for (; i < ps.quiet_prompt_count; i++) {
+        if (strncmp(ps.quiet_prompts[i], flags.prompt1, 16) == 0)
+          break;
+      }
+      if (i == ps.quiet_prompt_count && ps.quiet_prompt_count < PartitionState::k_quiet_prompts) {
+        strncpy(ps.quiet_prompts[i], flags.prompt1, 16);
+        ps.quiet_prompts[i][16] = '\0';
+        ps.quiet_prompt_count++;
+        ps.quiet_last = -1;  // a new text starts a new run below
+      }
+      if (i < ps.quiet_prompt_count) {
+        if (i == ps.quiet_last) {
+          ps.quiet_run_frames++;
+          if (ps.quiet_run_frames >= K_ALARM_STEADY_MIN_FRAMES && now - ps.quiet_run_start >= K_ALARM_STEADY_MIN_US)
+            reason = "keypad display settled without it";
+        } else {
+          if (ps.quiet_last != -1)
+            reason = "keypad rotation completed without it";
+          ps.quiet_last = i;
+          ps.quiet_run_frames = 1;
+          ps.quiet_run_start = now;
+        }
+      }
+    }
+    if (reason != nullptr) {
+      ESP_LOGI(TAG, "Partition %d: alarm cleared (%s).", part.partition, reason);
+      ps.last_alarm_frame_time = 0;
+      ps.quiet_prompt_count = 0;
+      ps.quiet_last = -1;
+      ps.alarm_view_clear = false;
+    } else {
+      current.alarm = true;
+    }
+  }
   const SysState sys = decode_system_state_(flags, current);
 
   // Refresh zone sensors (clears stale open/bypass/alarm states)

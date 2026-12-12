@@ -379,6 +379,26 @@ bool PacketDispatcher::assemble_legacy_se_(const char *payload, int size) {
 // ---------------------------------------------------------------------------
 
 void PacketDispatcher::handle_f8_status_(const char *payload, int size) {
+  // Alarm view: F8 <addr> 1C 5A 03, then a 4-byte group per partition
+  // from byte 5, whose first two bytes are alarm status.  Seen: fire went
+  // 21 -> 20 -> 00 in the first byte, a flood 03 -> 02 -> 00 in the second
+  // (bit 0 sounding, bit 1 in memory, as far as two alarms show); 00 00 is
+  // reset.  Fire filled all three groups, the flood only the first.  Only
+  // the clear is acted on -- it ends the alarm hold early -- so a wrong
+  // reading of the other values costs nothing.
+  constexpr int k_alarm_view_size = 31;  // F8, addr, len, 28-byte body
+  if (size == k_alarm_view_size && static_cast<uint8_t>(payload[2]) == 0x1C &&
+      static_cast<uint8_t>(payload[3]) == 0x5A && payload[4] == 0x03) {
+    if (cfg_.partitions != nullptr) {
+      for (uint8_t p = 1; p <= 3; p++) {
+        const int g = 5 + 4 * (p - 1);
+        if (payload[g] == 0 && payload[g + 1] == 0)
+          cfg_.partitions->on_alarm_view_clear(p);
+      }
+    }
+    return;
+  }
+
   constexpr int k_record03_size = 19;  // F8, addr, len, 16-byte body
   constexpr int k_bitmap_offset = 8;
   constexpr int k_bitmap_len = 10;
