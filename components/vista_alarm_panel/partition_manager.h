@@ -112,7 +112,7 @@ class PartitionManager {
   // sensor against the panel's rotating low-battery system message.
   void tick_battery_decay(int64_t ttl);
 
-  // The panel's alarm-view F8 frame reports this partition's alarm status
+  // The panel's F8 partition status frame reports this partition's alarm
   // as fully clear.  Ends the alarm hold at the next keypad frame -- see
   // process_status_flags().
   void on_alarm_view_clear(uint8_t partition);

@@ -167,7 +167,7 @@ struct PartitionState {
   int quiet_last{-1};
   int quiet_run_frames{0};
   int64_t quiet_run_start{0};
-  // Set when the panel's alarm-view F8 frame reports this partition clear;
+  // Set when the panel's F8 partition status frame reports no alarm here;
   // taken up by the next keypad frame.
   bool alarm_view_clear{false};
 };

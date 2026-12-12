@@ -312,7 +312,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // -- and the zone's AL flag, which refresh() clears with the light --
   // flipped with every frame.  So an alarm frame starts a hold, which ends
   // on the first of:
-  //   - the alarm-view F8 frame reporting the partition clear (RIS panels;
+  //   - the F8 partition status frame reporting no alarm (RIS panels;
   //     2.5 s after the last "FIRE 16" in testing);
   //   - the keypad display going round without the alarm (see below);
   //   - the TTL since the last alarm frame, which upstream (Dilbert66) uses
@@ -326,7 +326,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   } else if (ps.last_alarm_frame_time != 0) {
     const char *reason = nullptr;
     if (ps.alarm_view_clear) {
-      reason = "panel alarm view reports clear";
+      reason = "panel partition status reports no alarm";
     } else if (now - ps.last_alarm_frame_time >= ttl) {
       reason = "TTL";
     } else {

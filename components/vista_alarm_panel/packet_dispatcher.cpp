@@ -112,7 +112,7 @@ void PacketDispatcher::dispatch_one() {
       if (cfg_.aui != nullptr && cfg_.zones != nullptr)
         cfg_.aui->on_f2_packet_with_bus(payload, size, *cfg_.zones, cfg_.rtc, bus_);
     } else if (src == 0xF8) {
-      // Status table pushed to the device at address 25.
+      // Status table pushed to the device at address 25 (RIS).
       handle_f8_status_(payload, size);
     } else if (src == 0xF9) {
       // LRR (Long-Range Radio) / Contact-ID event.
@@ -363,36 +363,47 @@ bool PacketDispatcher::assemble_legacy_se_(const char *payload, int size) {
 //
 // The panel sends a table to the device at ECP address 25, one record per
 // frame, whenever something in it changes (and in full after an AC power
-// event).  Only record 03, the zone fault map, is used:
+// event).  Two kinds of frame are used:
 //
-//   F8 <addr> 10 5A 00 03 0A 0A <b0> .. <b9> <chk>
+//   F8 <addr> 10 5A 00 03 0A 0A <b0> .. <b9> <chk>     zone fault map
+//   F8 <addr> 12|1C 5A 03 <partition groups> ...        partition status
 //
-// Data byte n, bit b is zone 8n + b + 1.  Seen in the logs: 80 in b0 for
-// zone 8, and 01 / 08 / 10 in b1 for zones 9 / 12 / 13.  The top two bits
-// of <addr> are a sequence field.
+// In the zone fault map, data byte n, bit b is zone 8n + b + 1.  Seen in
+// the logs: 80 in b0 for zone 8, and 01 / 08 / 10 in b1 for zones 9 / 12 /
+// 13.  The partition status frame is described in handle_f8_status_().
+// The top two bits of <addr> are a sequence field.
 //
 // Other records are left alone until their meaning is pinned down.  Record
-// 08 byte 11 tracks AC power (01 lost, 00 restored), and the 28-byte
-// "5A 03" frame looks like the alarm view -- its own zone map stays set
-// until the alarm is reset, and a byte reads 03 in alarm, 02 once
-// silenced, 00 when clear.
+// 08 byte 11 tracks AC power (01 lost, 00 restored).
 // ---------------------------------------------------------------------------
 
 void PacketDispatcher::handle_f8_status_(const char *payload, int size) {
-  // Alarm view: F8 <addr> 1C 5A 03, then a 4-byte group per partition
-  // from byte 5, whose first two bytes are alarm status.  Seen: fire went
-  // 21 -> 20 -> 00 in the first byte, a flood 03 -> 02 -> 00 in the second
-  // (bit 0 sounding, bit 1 in memory, as far as two alarms show); 00 00 is
-  // reset.  Fire filled all three groups, the flood only the first.  Only
-  // the clear is acted on -- it ends the alarm hold early -- so a wrong
-  // reading of the other values costs nothing.
-  constexpr int k_alarm_view_size = 31;  // F8, addr, len, 28-byte body
-  if (size == k_alarm_view_size && static_cast<uint8_t>(payload[2]) == 0x1C &&
+  // Partition status: F8 <addr> <len> 5A 03, then a 4-byte group per
+  // partition from byte 5.  Two forms: length 12 is the three groups alone,
+  // sent on arming changes; length 1C appends a sub-record, usually 01, the
+  // map of zones in alarm.  In each group, as far as testing shows:
+  //   byte 0: 80 armed stay; 01 fire sounding, 20 fire in memory
+  //           (fire went 21 -> 20 -> 00 through silence and reset)
+  //   byte 1: 04 armed away; 01 alarm sounding, 02 in memory
+  //           (a flood went 03 -> 02 -> 00, disarmed and armed alike)
+  //   byte 2: 02 for partition 1, 01 for the others; byte 3: 00
+  // Each arming change came ~1.1 s before the keypad showed it.  Only the
+  // clear is acted on -- it ends the alarm hold early -- so the arming bits
+  // are masked off, and any bit not yet identified (night, instant) counts
+  // as not clear: the hold then ends by the keypad rotation or the TTL.
+  constexpr int k_status_short_size = 21;   // F8, addr, len 12, 18-byte body
+  constexpr int k_status_long_size = 31;    // F8, addr, len 1C, 28-byte body
+  constexpr uint8_t k_arming_bits0 = 0x80;  // armed stay
+  constexpr uint8_t k_arming_bits1 = 0x04;  // armed away
+  const uint8_t len = static_cast<uint8_t>(payload[2]);
+  if (((size == k_status_short_size && len == 0x12) || (size == k_status_long_size && len == 0x1C)) &&
       static_cast<uint8_t>(payload[3]) == 0x5A && payload[4] == 0x03) {
     if (cfg_.partitions != nullptr) {
       for (uint8_t p = 1; p <= 3; p++) {
         const int g = 5 + 4 * (p - 1);
-        if (payload[g] == 0 && payload[g + 1] == 0)
+        const uint8_t b0 = static_cast<uint8_t>(payload[g]) & ~k_arming_bits0;
+        const uint8_t b1 = static_cast<uint8_t>(payload[g + 1]) & ~k_arming_bits1;
+        if (b0 == 0 && b1 == 0)
           cfg_.partitions->on_alarm_view_clear(p);
       }
     }

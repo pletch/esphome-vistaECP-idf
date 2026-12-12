@@ -206,7 +206,7 @@ The panel reports zone and alarm state in up to three ways. The component uses a
 
 1. **RIS status table (F8)** — the panel's Remote Interactive Services (Total Connect 2.0) status records, sent to address 25 on the keypad bus. No configuration is needed: the component reads them whenever the panel sends them.
    - **Zone faults:** record `03` is a bitmap of every faulted zone, pushed whenever a zone opens or closes. Once it has been seen, zone open/close comes straight from it; nothing has to be inferred from the display, and a zone stays open until the panel reports it closed, however long that takes (no `ttl` expiry), whether or not the system is armed.
-   - **Alarm reset:** an alarm-view record reports each partition's alarm status, and its clear ends the component's alarm hold (below) as soon as the panel resets the alarm.
+   - **Alarm reset:** a partition status record reports each partition's arming and alarm state, sent on every change. When it shows no alarm (arming bits aside), it ends the component's alarm hold (below) as soon as the panel resets the alarm.
    - **Which panels send it:** VISTA-20P revision 10 and later always send it. On revisions 9.12 and 9.18 it is turned on by the second entry of field `*91` (`2` = on, `0` = off). Earlier revisions do not support RIS. It does not need a Total Connect subscription or communicator.
 2. **AUI (touchscreen) traffic** — with `aui_addr` set, the component queries the panel for faulted zones as an AUI device and reads the panel's zone broadcasts to touchscreens. The panel's "all zones clear" broadcast is honored whenever it is seen, even with `aui_addr: 0`, as long as some AUI device is enabled in `*189` (with none enabled the panel sends no broadcasts). Speeds up zone closure for hardwired zones when F8 is absent.
 3. **Keypad display messages (F7)** — the fallback every panel supports. Zone faults come from the rotating `FAULT nn` / `CHECK nn` / `ALARM nn` / `FIRE nn` messages, including zones 100 and above (taken from the message text). A zone stays open while its message keeps reappearing and closes when the panel reports Ready or after `ttl` without it. With no AUI address and no F8, a zone shown in an `ALARM` message also counts as open, so alarms on zones such as flood sensors reach Home Assistant.
@@ -217,7 +217,7 @@ RF sensors heard by the CC1101 receiver or a monitored RF receiver are also publ
 
 While an alarm is in memory the keypad rotates its alarm message with others (for example `FIRE 16` / `LOBAT 13`), so the alarm flag in the display frames turns on and off every few seconds. The component holds the partition's `alarm` sensor (and the zone's `A` status) on from the first alarm frame until the first of:
 
-- the RIS alarm-view record reports the partition clear (when F8 is present);
+- the RIS partition status record reports no alarm on the partition (when F8 is present);
 - the display goes round without the alarm message — a message comes back after a different one was shown in between, or a single message fills three frames in a row over at least 8 seconds;
 - `ttl` seconds pass with no alarm frame.
 
