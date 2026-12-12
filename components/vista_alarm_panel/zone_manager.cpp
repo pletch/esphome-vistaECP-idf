@@ -289,24 +289,59 @@ void ZoneManager::assign_partition(uint8_t zone_number, uint8_t partition) {
     z->partition = partition;
 }
 
-void ZoneManager::set_zone_open(uint8_t zone_number, bool open) {
-  ZoneMutexGuard guard(zone_mutex_);
-  Zone *z = zone_if_flag_differs_(zone_number, &Zone::open, open);
-  if (z == nullptr)
-    return;
-  set_zone_open_locked_(*z, open, esp_timer_get_time());
+// ---------------------------------------------------------------------------
+// Source precedence -- see ZoneSource in zone_manager.h
+// ---------------------------------------------------------------------------
+
+ZoneManager::ZoneOwner ZoneManager::owner_(const Zone &z) const {
+  if (z.last_direct_time != 0)
+    return ZoneOwner::DIRECT;
+  if (faults_pushed_)
+    return ZoneOwner::PUSH;
+  return ZoneOwner::DISPLAY;
 }
 
-// Caller holds zone_mutex_ and has checked that z is active and z.open
-// differs from open.
-void ZoneManager::set_zone_open_locked_(Zone &z, bool open, int64_t now) {
-  if ((now - z.last_direct_time) < K_DIRECT_SUPPRESS_US) {
-    // The direct path has recently published authoritative state to HA.
-    // A stale F7 (panel display not yet updated by the ECP echo) must not
-    // overwrite it — drop the update silently.
-    ESP_LOGD(TAG, "set_zone_open suppressed for zone %d (direct path active)", z.zone);
+bool ZoneManager::in_direct_window_(const Zone &z, int64_t now) {
+  return z.last_direct_time != 0 && (now - z.last_direct_time) < K_DIRECT_SUPPRESS_US;
+}
+
+bool ZoneManager::accepts_(const Zone &z, ZoneSource source, int64_t now) const {
+  switch (source) {
+    case ZoneSource::DIRECT:
+      return true;
+    case ZoneSource::ECHO:
+      return !in_direct_window_(z, now);
+    case ZoneSource::FAULT_LIST:
+      return owner_(z) != ZoneOwner::DIRECT;
+    case ZoneSource::DISPLAY:
+      return !faults_pushed_ && !in_direct_window_(z, now);
+  }
+  return false;
+}
+
+void ZoneManager::report_display_fault(uint8_t zone_number) {
+  ZoneMutexGuard guard(zone_mutex_);
+  Zone *z = get_zone(zone_number);
+  if (z == nullptr || !z->active || faults_pushed_)
+    return;
+  const int64_t now = esp_timer_get_time();
+  // Refresh the time every cycle the zone is still named, not just on the
+  // transition, so it does not expire while the panel is reporting it.
+  // This holds within the direct window too.
+  z->time = now;
+  if (z->open)
+    return;
+  if (!accepts_(*z, ZoneSource::DISPLAY, now)) {
+    // A stale F7 (display not yet updated by the module's report) must not
+    // overwrite what the direct path just published.
+    ESP_LOGD(TAG, "Display fault suppressed for zone %d (direct path active)", z->zone);
     return;
   }
+  set_zone_open_locked_(*z, true, now);
+}
+
+// Caller holds zone_mutex_ and has checked that the zone accepts the change.
+void ZoneManager::set_zone_open_locked_(Zone &z, bool open, int64_t now) {
   z.open = open;
   z.check = false;   // open and check are mutually exclusive
   z.bypass = false;  // opening clears bypass
@@ -325,9 +360,7 @@ void ZoneManager::apply_fault_mask(const uint32_t mask[4]) {
   ZoneMutexGuard guard(zone_mutex_);
   const int64_t now = esp_timer_get_time();
   for (auto &z : zones_) {
-    // Zones with a direct path are never driven by a fault list; see
-    // AUIManager::apply_zone_fault_masks_().
-    if (!z.active || z.last_direct_time != 0)
+    if (!z.active || !accepts_(z, ZoneSource::FAULT_LIST, now))
       continue;
     const bool faulted = zone_in_mask(mask, z.zone);
     if (faulted)
@@ -483,14 +516,13 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
   Zone *zt = get_zone(static_cast<uint16_t>(z));
   if (zt != nullptr && zt->active) {
     const int64_t now = esp_timer_get_time();
-    zt->open = open;
     zt->time = now;
 
-    // If on_zone_direct() already published this event, suppress the
-    // redundant ECP-path publish to prevent HA state flapping.
-    if ((now - zt->last_direct_time) < K_DIRECT_SUPPRESS_US) {
-      ESP_LOGD(TAG, "ECP-path publish suppressed for zone %d (direct path active)", z);
+    if (!accepts_(*zt, ZoneSource::ECHO, now)) {
+      // on_zone_direct() already published this event.
+      ESP_LOGD(TAG, "ECP-path update suppressed for zone %d (direct path active)", z);
     } else {
+      zt->open = open;
       publish_zone_(zt);
     }
 #ifdef DEBUG_LOG
@@ -606,7 +638,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
     const int64_t now = esp_timer_get_time();
     zt->time = now;
 
-    if ((now - zt->last_direct_time) < K_DIRECT_SUPPRESS_US) {
+    if (!accepts_(*zt, ZoneSource::ECHO, now)) {
       // Direct path has authoritative state; reject the ECP update entirely
       // so stale pre-event panel state cannot overwrite what was already
       // sent to Home Assistant.
@@ -782,7 +814,7 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
     // skip reconciliation and publish for ALL zone types — not just RF zones.
     // Emulated expander zones (rfserial == 0) are equally vulnerable to a
     // stale F7 cycle arriving before the panel has processed the ECP echo.
-    if ((now - z.last_direct_time) < K_DIRECT_SUPPRESS_US)
+    if (in_direct_window_(z, now))
       continue;
 
     // --- State reconciliation against panel light flags ---
@@ -804,15 +836,13 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
     // Open and check states expire after TTL microseconds if the panel
     // has not re-reported them.  Bypassed zones are exempt.
     //
-    // So are zones the pushed fault map drives, once it is seen: the map is
-    // complete and sent on every change, so a zone is open until a push says
-    // otherwise.  Nothing else re-reports it in between unless the panel has
-    // an AUI enabled in *189 (its fault broadcast), or shows "FAULT nn",
-    // which it does not while armed -- so a zone left open while armed
-    // read as closed a TTL after the push.  Zones with a direct path are
-    // not driven by the map and keep the TTL.
-    const bool push_driven = faults_pushed_ && z.last_direct_time == 0;
-    if (!push_driven && !z.bypass && z.open && (now - z.time) > ttl)
+    // So are zones the pushed fault map owns: the map is complete and sent
+    // on every change, so a zone is open until a push says otherwise.
+    // Nothing else re-reports it in between unless the panel has an AUI
+    // enabled in *189 (its fault broadcast), or shows "FAULT nn", which it
+    // does not while armed -- so a zone left open while armed read as
+    // closed a TTL after the push.  Zones with a direct path keep the TTL.
+    if (owner_(z) != ZoneOwner::PUSH && !z.bypass && z.open && (now - z.time) > ttl)
       z.open = false;
 
     if (!z.bypass && z.check && (now - z.time) > ttl)
@@ -828,13 +858,12 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
 // Caller holds zone_mutex_.
 void ZoneManager::reconcile_with_lights_(Zone &z, const LightStates &partition_lights) {
   // If the panel reports ready, an open (non-bypassed) zone that F7 put
-  // there is stale.  Not one with a live source of its own -- a direct
-  // path (CC1101 or emulated), or the panel's pushed fault map -- which
-  // reports its own restore: Ready says nothing about 24-hour zones, and
-  // the panel stayed Ready through a fire alarm, so this cleared an
-  // emulated smoke zone 5 s into the fire while it was still faulted.
-  const bool live_source = z.last_direct_time != 0 || faults_pushed_;
-  if (!live_source && !z.bypass && z.open && partition_lights.ready) {
+  // there is stale.  Not one whose owner reports its own restore -- a
+  // direct path (CC1101 or emulated), or the panel's pushed fault map:
+  // Ready says nothing about 24-hour zones, and the panel stayed Ready
+  // through a fire alarm, so this cleared an emulated smoke zone 5 s into
+  // the fire while it was still faulted.
+  if (owner_(z) == ZoneOwner::DISPLAY && !z.bypass && z.open && partition_lights.ready) {
     ESP_LOGI(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
     z.open = false;
     z.check = false;

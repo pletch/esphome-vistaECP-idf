@@ -75,11 +75,53 @@ class ZoneManager {
   //
   // Exposed publicly so that PartitionManager can update zone.partition
   // and zone.time directly after calling set_zone_check() and
-  // set_zone_open() — matching the pattern in the original code where
+  // report_display_fault() — matching the pattern in the original code where
   // the zone struct was accessed inline within processStatus().
   // All other mutations must go through the set_zone_*() methods to
   // ensure sensors are published on every state change.
   // -------------------------------------------------------------------
+  // -------------------------------------------------------------------
+  // Which source may change a zone's open state
+  //
+  // Every report of a zone's open state comes from one of these:
+  //
+  //   DIRECT      the CC1101 receiver decoding the sensor itself
+  //               (on_rf_direct()), or Home Assistant setting an emulated
+  //               zone (on_zone_direct()).  First and freshest.
+  //   ECHO        the module's report to the panel, heard on the green wire
+  //               by the monitor: FA expander or FB RF receiver packets.
+  //   FAULT_LIST  a complete fault map from the panel: an AUI fault list or
+  //               the pushed F8 record 03.  Some 2.7 s stale when it lands.
+  //   DISPLAY     the keypad display naming the zone ("FAULT nn", F7).
+  //
+  // A zone's owner is the source that decides when it closes:
+  //
+  //   DIRECT   once any direct report has arrived for it;
+  //   PUSH     otherwise, once the panel is seen pushing fault maps;
+  //   DISPLAY  otherwise.  Nothing reports the close, so the Ready light
+  //            and the TTL clear it.
+  //
+  // Which reports a zone accepts -- accepts_() is the one place this is
+  // decided:
+  //
+  //   DIRECT      always.
+  //   ECHO        except within K_DIRECT_SUPPRESS_US of a direct report:
+  //               the echo of the same event, or stale state just before it.
+  //   FAULT_LIST  unless the owner is DIRECT.  A fault list is staler than
+  //               the direct window is long; see
+  //               AUIManager::apply_zone_fault_masks_().
+  //   DISPLAY     unless the panel pushes fault maps, and except within the
+  //               direct window.  The display can name a zone for a
+  //               rotation after the push has closed it, and pushed zones
+  //               have no TTL to clear it again.
+  //
+  // refresh() follows the owner: Ready clears an open zone only when the
+  // owner is DISPLAY, the TTL closes one unless the owner is PUSH, and a
+  // zone within the direct window is left alone entirely.
+  // -------------------------------------------------------------------
+  enum class ZoneSource : uint8_t { DIRECT, ECHO, FAULT_LIST, DISPLAY };
+  enum class ZoneOwner : uint8_t { DIRECT, PUSH, DISPLAY };
+
   struct Zone {
     VistaEcpBinarySensor *binary_sensor{nullptr};
     VistaEcpTextSensor *text_sensor{nullptr};
@@ -149,8 +191,9 @@ class ZoneManager {
   // state.  Sensors are published immediately on any real transition.
   //
   // Mutual exclusions enforced:
-  //   set_zone_open(true)  clears check and bypass.
-  //   set_zone_check(true) clears open and alarm.
+  //   opening a zone (report_display_fault(), apply_fault_mask())
+  //                        clears check and bypass.
+  //   set_zone_check(true) clears alarm.
   // -------------------------------------------------------------------
 
   // Refresh a zone's last-activity timestamp (used to defer TTL expiry
@@ -162,19 +205,14 @@ class ZoneManager {
   // No-op for unregistered, inactive, or already-assigned zones.
   void assign_partition(uint8_t zone_number, uint8_t partition);
 
-  void set_zone_open(uint8_t zone_number, bool open);
+  // The keypad display names the zone as faulted ("FAULT nn").  Opens it
+  // and refreshes its time, if the display may drive it (see ZoneSource).
+  void report_display_fault(uint8_t zone_number);
 
-  // Drive every registered zone without a direct path from a 128-zone fault
-  // mask (mask[0] bit 0 = zone 1), as set_zone_open() would, under a single
-  // lock: faulted zones are opened and have their time refreshed, the rest
-  // are closed.
-  //
-  // A zone has a direct path once the CC1101 receiver (on_rf_direct()) or a
-  // Home Assistant service call for an emulated zone (on_zone_direct()) has
-  // stamped its last_direct_time.  Such a zone is skipped: a fault list is a
-  // poll cycle stale by construction -- see the note on
-  // AUIManager::apply_zone_fault_masks_() -- and the direct path already
-  // knows the truth sooner.
+  // Drive every registered zone from a 128-zone fault mask (mask[0] bit 0 =
+  // zone 1) under a single lock: faulted zones are opened and have their
+  // time refreshed, the rest are closed.  Zones that do not take fault
+  // lists (see ZoneSource) are skipped.
   void apply_fault_mask(const uint32_t mask[4]);
 
   // Refresh the time of every registered zone set in the mask, deferring
@@ -314,7 +352,6 @@ class ZoneManager {
   // complete map there is nothing stale to clear, and Ready says nothing
   // about 24-hour zones -- the panel stayed Ready through a fire alarm.
   void set_faults_pushed(bool on);
-  bool faults_pushed() const { return faults_pushed_; }
 
   // Publish the combined zone-status string now if it has changed, rather
   // than waiting for the next refresh() on an F7.  For callers that change
@@ -360,6 +397,11 @@ class ZoneManager {
   // one sent.  Caller must hold zone_mutex_.
   void publish_zone_status_if_changed_();
   void set_zone_open_locked_(Zone &z, bool open, int64_t now);
+
+  // See ZoneSource.  Caller holds zone_mutex_.
+  ZoneOwner owner_(const Zone &z) const;
+  static bool in_direct_window_(const Zone &z, int64_t now);
+  bool accepts_(const Zone &z, ZoneSource source, int64_t now) const;
   void reconcile_with_lights_(Zone &z, const LightStates &partition_lights);
 
   // Apply the low-battery bit of an RF heartbeat to the sensor's zone,

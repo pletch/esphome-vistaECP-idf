@@ -161,8 +161,7 @@ class AUIManager {
   void process_zone_faults_(const char *list, ZoneManager &zones);
 
   // Apply four 32-bit zone bitmasks (zones 1-32, 33-64, 65-96, 97-128)
-  // to ZoneManager, calling set_zone_open() for each zone whose state
-  // has changed.
+  // to ZoneManager through apply_fault_mask().
   void apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zones);
 
   // Advance the AUI sequence2 counter through its 0x68–0x6F cycle.

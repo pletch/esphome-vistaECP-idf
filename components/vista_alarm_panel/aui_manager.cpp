@@ -547,8 +547,8 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
 void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zones) {
   // Zones are numbered 1-based; mask[0] covers zones 1-32, etc.
   // ZoneManager::apply_fault_mask() walks the registered zones once under a
-  // single lock and, for each, does what set_zone_open() would: faulted
-  // zones are opened and have their time refreshed, the rest closed.
+  // single lock: faulted zones are opened and have their time refreshed,
+  // the rest closed.
   //
   // Zones driven by a direct path -- a CC1101 sensor, or an emulated
   // zone fed from Home Assistant -- are never driven from here.
@@ -561,7 +561,7 @@ void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zo
   // the query just missed a slot.  The direct path already published
   // the truth within milliseconds.
   //
-  // set_zone_open() does hold a 3 s suppression window against exactly
+  // The display path does hold a 3 s suppression window against exactly
   // this, but 2.7 s of unavoidable latency inside a 3 s guard is not a
   // margin worth relying on -- and once a zone has a direct path there is
   // nothing the AUI answer can contribute even when it happens to agree.

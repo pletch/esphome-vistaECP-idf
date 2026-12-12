@@ -312,16 +312,10 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     zones.assign_partition(zone_no, part.partition);
   } else if (!flags.system_flag && !flags.check && !flags.bypass && !flags.alarm && !zone_fire && !flags.program_mode &&
              !armed) {
-    if (!zones.faults_pushed()) {
-      zones.set_zone_open(zone_no, true);
-      // Refresh the TTL timestamp every cycle the zone is still
-      // reported faulted — not just on the initial transition.
-      zones.touch_zone_time(zone_no);
-    }
-    // Once the panel pushes its fault map, "FAULT nn" opens nothing: the
-    // display can still name a zone for a rotation after the push has
-    // closed it, and with no TTL on pushed zones (see
-    // ZoneManager::refresh()) that would hold it open until the next push.
+    // Whether the display may open the zone -- not once the panel pushes
+    // its fault map, nor just after a direct report -- is ZoneManager's
+    // call; see ZoneManager::ZoneSource.
+    zones.report_display_fault(zone_no);
   }
 
   // Bypass status
