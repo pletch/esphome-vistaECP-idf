@@ -85,9 +85,9 @@ void PacketDispatcher::dispatch_one() {
     if (src == 0xF7) {
       // Standard status frame — decode and update partition/zone state.
       StatusFlags flags = decode_status_flags_(payload, size);
-      ESP_LOGI(TAG, "Prompt: %s", flags.prompt1);
-      ESP_LOGI(TAG, "Prompt: %s", flags.prompt2);
-      ESP_LOGI(TAG, "Beeps: %d", flags.beeps);
+      ESP_LOGD(TAG, "Prompt: %s", flags.prompt1);
+      ESP_LOGD(TAG, "Prompt: %s", flags.prompt2);
+      ESP_LOGD(TAG, "Beeps: %d", flags.beeps);
       if (cfg_.partitions != nullptr && cfg_.zones != nullptr)
         cfg_.partitions->process_status_flags(flags, *cfg_.zones, cfg_.ttl);
       // HITSTAR: panel requests acknowledgment via a "*" keypress.
@@ -98,9 +98,9 @@ void PacketDispatcher::dispatch_one() {
       // treat the assembled buffer exactly like an F7 frame.
       if (assemble_legacy_se_(payload, size)) {
         StatusFlags flags = decode_status_flags_(legacy_cmd_buffer_, static_cast<int>(sizeof(legacy_cmd_buffer_)));
-        ESP_LOGI(TAG, "Prompt: %s", flags.prompt1);
-        ESP_LOGI(TAG, "Prompt: %s", flags.prompt2);
-        ESP_LOGI(TAG, "Beeps: %d", flags.beeps);
+        ESP_LOGD(TAG, "Prompt: %s", flags.prompt1);
+        ESP_LOGD(TAG, "Prompt: %s", flags.prompt2);
+        ESP_LOGD(TAG, "Beeps: %d", flags.beeps);
         if (cfg_.partitions != nullptr && cfg_.zones != nullptr)
           cfg_.partitions->process_status_flags(flags, *cfg_.zones, cfg_.ttl);
         // HITSTAR: panel requests acknowledgment via a "*" keypress.

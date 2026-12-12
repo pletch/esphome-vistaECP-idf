@@ -820,7 +820,7 @@ void ZoneManager::reconcile_with_lights_(Zone &z, const LightStates &partition_l
   // emulated smoke zone 5 s into the fire while it was still faulted.
   const bool live_source = z.last_direct_time != 0 || faults_pushed_;
   if (!live_source && !z.bypass && z.open && partition_lights.ready) {
-    ESP_LOGE(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
+    ESP_LOGI(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
     z.open = false;
     z.check = false;
     z.alarm = false;

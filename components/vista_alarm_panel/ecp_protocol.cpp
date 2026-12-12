@@ -1161,7 +1161,7 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
           break;
       }
     }
-    ESP_LOGE(TAG, "dispatch_extFA: decoded expander address %d from bitmask 0x%02X", req_addr,
+    ESP_LOGD(TAG, "dispatch_extFA: decoded expander address %d from bitmask 0x%02X", req_addr,
              static_cast<uint8_t>(val >> 8));
 
     // Sync to the expander's address byte on the expansion bus.
