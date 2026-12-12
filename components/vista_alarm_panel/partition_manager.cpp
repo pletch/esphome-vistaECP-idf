@@ -265,10 +265,19 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   const bool armed = flags.instant || flags.armed_away || flags.armed_stay || flags.night;
   if (!flags.system_flag && !flags.check && !flags.bypass && !flags.alarm && !zone_fire && !flags.program_mode &&
       !armed) {
-    zones.set_zone_open(zone_no, true);
-    // Refresh the TTL timestamp every cycle the zone is still
-    // reported faulted — not just on the initial transition.
-    zones.touch_zone_time(zone_no);
+    if (flags.low_battery) {
+      // "LOBAT 13 KITCHEN": the panel naming a transmitter with a low
+      // battery, not a fault.  Read as a fault, it opened the zone on every
+      // such frame for refresh() to clear again at once (the panel stays
+      // Ready) -- 70 times in nine minutes.  Upstream handles it this way.
+      zones.note_panel_lowbat(zone_no);
+      zones.assign_partition(zone_no, part.partition);
+    } else {
+      zones.set_zone_open(zone_no, true);
+      // Refresh the TTL timestamp every cycle the zone is still
+      // reported faulted — not just on the initial transition.
+      zones.touch_zone_time(zone_no);
+    }
   }
 
   // Bypass status

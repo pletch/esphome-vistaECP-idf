@@ -108,7 +108,7 @@ void ZoneManager::publish_zone_(Zone *zt) {
     // Prefix: bypass takes priority over alarm
     const char *prefix = zt->bypass ? "B" : zt->alarm ? "A" : "";
     // Suffix: low RF battery
-    const char *lb = zt->rflowbat ? "L" : "";
+    const char *lb = (zt->rflowbat || zt->panel_lowbat) ? "L" : "";
 
     std::string msg = std::string(prefix) + zs + lb;
     zt->text_sensor->process(msg);
@@ -360,12 +360,16 @@ void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
   publish_zone_status_if_changed_();
 }
 
-void ZoneManager::set_zone_lowbat(uint8_t zone_number, bool low) {
+void ZoneManager::note_panel_lowbat(uint8_t zone_number) {
   ZoneMutexGuard guard(zone_mutex_);
-  Zone *z = zone_if_flag_differs_(zone_number, &Zone::rflowbat, low);
-  if (z == nullptr)
+  Zone *z = get_zone(zone_number);
+  if (z == nullptr || !z->active)
     return;
-  z->rflowbat = low;
+  z->panel_lowbat_time = esp_timer_get_time();
+  if (z->panel_lowbat)
+    return;
+  z->panel_lowbat = true;
+  ESP_LOGI(TAG, "Zone %d: panel reports low battery", z->zone);
   publish_zone_(z);
 }
 
@@ -759,6 +763,15 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
     if (z.alarm && !partition_lights.alarm && !partition_lights.fire)
       z.alarm = false;
 
+    // Panel-reported low battery lapses once the display stops naming the
+    // zone.  Longer than the zone TTL: a trouble shares the keypad rotation
+    // with everything else pending, and a battery flag that flickers is
+    // worse than one that clears a little late.
+    if (z.panel_lowbat && (now - z.panel_lowbat_time) > K_PANEL_LOWBAT_HOLD_US) {
+      z.panel_lowbat = false;
+      ESP_LOGI(TAG, "Zone %d: panel no longer reports low battery", z.zone);
+    }
+
     // --- TTL-based expiry ---
 
     // Open and check states expire after TTL microseconds if the panel
@@ -891,7 +904,7 @@ std::string ZoneManager::build_zone_status_string_locked_() const {
       append_seg("BY");
     if (z.check)
       append_seg("CK");
-    if (z.rflowbat)
+    if (z.rflowbat || z.panel_lowbat)
       append_seg("LB");
   }
 

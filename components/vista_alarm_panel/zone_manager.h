@@ -101,6 +101,10 @@ class ZoneManager {
     bool alarm{false};     // zone is in alarm
     bool check{false};     // zone has a trouble/check condition
     bool rflowbat{false};  // RF sensor is reporting low battery
+    // Panel is showing "LOBAT nn" for this zone, and when it last did;
+    // refresh() drops it once the display has stopped naming the zone.
+    bool panel_lowbat{false};
+    int64_t panel_lowbat_time{0};
     bool emulated{false};  // zone is software-emulated (no physical sensor)
   };
 
@@ -172,7 +176,9 @@ class ZoneManager {
   void set_zone_bypass(uint8_t zone_number, bool bypass);
   void set_zone_alarm(uint8_t zone_number, bool alarm);
   void set_zone_check(uint8_t zone_number, bool check);
-  void set_zone_lowbat(uint8_t zone_number, bool low);
+  // The panel is displaying "LOBAT nn" for this zone.  Held while the
+  // display keeps naming it; dropped K_PANEL_LOWBAT_HOLD_US after it stops.
+  void note_panel_lowbat(uint8_t zone_number);
 
   // -------------------------------------------------------------------
   // Packet decode — called by PacketDispatcher
