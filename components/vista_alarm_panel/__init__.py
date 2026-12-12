@@ -45,6 +45,7 @@ CONF_ACCESSCODE = "access_code"
 CONF_DEFAULTPARTITION = "default_partition"
 CONF_DEBUGLOG = "debug_logging"
 CONF_DEBUGPULSE = "debug_pulsing"
+CONF_DEBUG_RF_INJECT = "debug_rf_inject"
 CONF_KEYPAD1 = "keypad_addr_1"
 CONF_KEYPAD2 = "keypad_addr_2"
 CONF_KEYPAD3 = "keypad_addr_3"
@@ -157,6 +158,16 @@ def validate_cc1101(config):
             "CC1101 pins are configured but rf_receiver_emulation is not set to true. "
             "The CC1101 requires an emulated RF receiver device on the ECP bus."
         )
+    # The injection service sends through the emulated receiver, so without
+    # one it could never do anything.  Deliberately not switched on by RF
+    # emulation itself: it lets anyone able to call Home Assistant actions
+    # restore, check in or trip any enrolled transmitter -- real ones
+    # included -- with the panel taking it as genuine.
+    if config.get(CONF_DEBUG_RF_INJECT, False) and not config.get(CONF_RFR, False):
+        raise cv.Invalid(
+            "debug_rf_inject requires rf_receiver_emulation: true -- the injected "
+            "messages are sent through the emulated RF receiver."
+        )
     return config
 
 
@@ -168,6 +179,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DEFAULTPARTITION, default=1): cv.int_range(min=1, max=8),
             cv.Optional(CONF_DEBUGLOG, default=False): cv.boolean,
             cv.Optional(CONF_DEBUGPULSE, default=False): cv.boolean,
+            cv.Optional(CONF_DEBUG_RF_INJECT, default=False): cv.boolean,
             cv.Optional(CONF_KEYPAD1, default=0): cv.int_,
             cv.Optional(CONF_KEYPAD2, default=0): cv.int_,
             cv.Optional(CONF_KEYPAD3, default=0): cv.int_,
@@ -250,6 +262,10 @@ async def to_code(config):
         cg.add_define("DEBUG_LOG")
     if config[CONF_DEBUGPULSE]:
         cg.add_define("DEBUG_PULSE")
+    if config[CONF_DEBUG_RF_INJECT]:
+        # Registers the debug_send_rf_message service: hands the panel an
+        # arbitrary RF status byte for any serial, as if heard on air.
+        cg.add_define("DEBUG_RF_INJECT")
     if config[CONF_LEGACYPROTOCOL]:
         cg.add_define("LEGACY_SE_PROTOCOL")
         _LOGGER.info("Enabling Legacy Protocol Option")

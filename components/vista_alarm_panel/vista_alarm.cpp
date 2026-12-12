@@ -123,6 +123,9 @@ void VistaESPHome::setup() {
   register_service(&VistaESPHome::svc_alarm_trigger_fire_, "alarm_trigger_fire", {"code", "partition"});
   register_service(&VistaESPHome::svc_set_zone_fault_, "set_zone_fault", {"zone", "fault"});
   register_service(&VistaESPHome::svc_set_rf_zone_heartbeat_, "set_rf_zone_heartbeat", {"zone", "fault"});
+#ifdef DEBUG_RF_INJECT
+  register_service(&VistaESPHome::svc_debug_send_rf_message_, "debug_send_rf_message", {"serial", "status"});
+#endif
 
   // With no AUI address F7 is the only zone-fault source until the panel
   // is seen pushing zone status (which turns this back off).  See

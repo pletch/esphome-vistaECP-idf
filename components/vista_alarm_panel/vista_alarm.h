@@ -339,6 +339,34 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
     zones_.send_rf_heartbeat(static_cast<uint8_t>(zone), fault, vistabus_);
   }
 
+#ifdef DEBUG_RF_INJECT
+  // Debug only (yaml: debug_rf_inject: true).  Hands the panel one RF
+  // message -- this serial, this raw status byte -- through the emulated
+  // receiver, exactly as a relayed CC1101 packet would arrive.  Status bits:
+  // loops 0x80/0x20/0x10/0x40, supervision check-in 0x04, low battery 0x01.
+  // E.g. 0x05 is an idle check-in reporting low battery.
+  //
+  // The panel takes it as genuine: it can fault or restore the zone, and a
+  // check-in resets the panel's supervision timer for that transmitter.
+  // Home Assistant is not updated; the zone follows when the panel reacts.
+  void svc_debug_send_rf_message_(int32_t serial, int32_t status) {
+    if (not_ready_("debug_send_rf_message"))
+      return;
+    if (!rfr_emulation_enabled_) {
+      ESP_LOGW(TAG, "debug_send_rf_message: RF receiver emulation is off; nothing sent.");
+      return;
+    }
+    if (serial <= 0 || serial > 0xFFFFF || status < 0 || status > 0xFF) {
+      ESP_LOGW(TAG, "debug_send_rf_message: serial %d or status %d out of range; nothing sent.",
+               static_cast<int>(serial), static_cast<int>(status));
+      return;
+    }
+    ESP_LOGW(TAG, "debug_send_rf_message: injecting serial=%d status=0x%02X", static_cast<int>(serial),
+             static_cast<unsigned>(status));
+    vistabus_.send_rf_msg(static_cast<uint32_t>(serial), static_cast<uint8_t>(status));
+  }
+#endif
+
   // -------------------------------------------------------------------
   // Receive task
   // -------------------------------------------------------------------
