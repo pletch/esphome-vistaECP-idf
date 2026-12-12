@@ -76,6 +76,9 @@ CONF_CC1101_SPI_BUS = "cc1101_spi_bus"
 CONF_RF_HEARTBEAT_EXTERNAL = "rf_heartbeat_external"
 CONF_CC1101_RSSI_THRESHOLD = "cc1101_rssi_threshold"
 
+# Highest GPIO number on any supported ESP32 variant (ESP32-S3 has GPIO48).
+GPIO_MAX = 48
+
 CC1101_PINS = [
     CONF_CC1101_MOSI,
     CONF_CC1101_MISO,
@@ -97,11 +100,43 @@ KEYPAD_ADDR_KEYS = [
 ]
 
 
+# 0 disables a partition's keypad; otherwise a keypad must use one of the
+# addresses the runtime handles: 16-23, or 31 (used on SE-series panels;
+# mark_pulse_ and the command writer special-case it).
+def keypad_address(value):
+    value = cv.int_(value)
+    if value not in (0, 31) and not 16 <= value <= 23:
+        raise cv.Invalid(
+            f"Keypad address {value} is not valid. Use 16-23 or 31, or 0 to disable."
+        )
+    return value
+
+
 def validate_keypads(config):
+    used = [config[key] for key in KEYPAD_ADDR_KEYS if config[key] != 0]
+    if len(used) != len(set(used)):
+        raise cv.Invalid("Each partition's keypad_addr_# must be a different address.")
     if all(config[key] == 0 for key in KEYPAD_ADDR_KEYS):
         raise cv.Invalid(
             "All partition keypads assigned 0. At minimum one 'keypad_addr_#' must be defined in YAML and assigned a valid address"
         )
+    return config
+
+
+def validate_pins(config):
+    pins = {CONF_RXPIN: config[CONF_RXPIN], CONF_TXPIN: config[CONF_TXPIN]}
+    if config[CONF_MONITORPIN] >= 0:
+        pins[CONF_MONITORPIN] = config[CONF_MONITORPIN]
+    for key in CC1101_PINS:
+        if key in config:
+            pins[key] = config[key]
+    seen = {}
+    for key, pin in pins.items():
+        if pin in seen:
+            raise cv.Invalid(f"{key} and {seen[pin]} are both set to GPIO{pin}.")
+        seen[pin] = key
+    if config[CONF_MONITORPIN] >= 0 and config[CONF_UART2] == config[CONF_UART1]:
+        raise cv.Invalid("uart_2 must be a different UART from uart_1.")
     return config
 
 
@@ -180,32 +215,34 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DEBUGLOG, default=False): cv.boolean,
             cv.Optional(CONF_DEBUGPULSE, default=False): cv.boolean,
             cv.Optional(CONF_DEBUG_RF_INJECT, default=False): cv.boolean,
-            cv.Optional(CONF_KEYPAD1, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD2, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD3, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD4, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD5, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD6, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD7, default=0): cv.int_,
-            cv.Optional(CONF_KEYPAD8, default=0): cv.int_,
+            cv.Optional(CONF_KEYPAD1, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD2, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD3, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD4, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD5, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD6, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD7, default=0): keypad_address,
+            cv.Optional(CONF_KEYPAD8, default=0): keypad_address,
             cv.Optional(CONF_AUIADDR, default=0): cv.int_,
             cv.Optional(CONF_AUTOCLOCKSYNC): cv.boolean,
-            cv.Required(CONF_RXPIN): cv.int_,
-            cv.Required(CONF_TXPIN): cv.int_,
-            cv.Required(CONF_UART1): cv.int_,
-            cv.Optional(CONF_MONITORPIN, default=-1): cv.int_,
-            cv.Optional(CONF_UART2, default=-1): cv.int_,
-            cv.Optional(CONF_TTL, default=30): cv.int_,
+            cv.Required(CONF_RXPIN): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Required(CONF_TXPIN): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Required(CONF_UART1): cv.int_range(min=0, max=2),
+            cv.Optional(CONF_MONITORPIN, default=-1): cv.int_range(
+                min=-1, max=GPIO_MAX
+            ),
+            cv.Optional(CONF_UART2, default=-1): cv.int_range(min=-1, max=2),
+            cv.Optional(CONF_TTL, default=30): cv.int_range(min=1, max=3600),
             cv.Optional(CONF_QUICKARM): cv.boolean,
             cv.Optional(CONF_LRR): cv.boolean,
             cv.Optional(CONF_RFR): cv.boolean,
-            cv.Optional(CONF_RFRADDR, default=0): cv.int_,
+            cv.Optional(CONF_RFRADDR, default=0): cv.int_range(min=0, max=7),
             cv.Optional(CONF_LEGACYPROTOCOL, default=False): cv.boolean,
-            cv.Optional(CONF_CC1101_MOSI): cv.int_range(min=0, max=39),
-            cv.Optional(CONF_CC1101_MISO): cv.int_range(min=0, max=39),
-            cv.Optional(CONF_CC1101_SCK): cv.int_range(min=0, max=39),
-            cv.Optional(CONF_CC1101_CSN): cv.int_range(min=0, max=39),
-            cv.Optional(CONF_CC1101_GDO0): cv.int_range(min=0, max=39),
+            cv.Optional(CONF_CC1101_MOSI): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Optional(CONF_CC1101_MISO): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Optional(CONF_CC1101_SCK): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Optional(CONF_CC1101_CSN): cv.int_range(min=0, max=GPIO_MAX),
+            cv.Optional(CONF_CC1101_GDO0): cv.int_range(min=0, max=GPIO_MAX),
             cv.Optional(CONF_CC1101_SPI_BUS, default=2): cv.one_of(2, 3, int=True),
             cv.Optional(CONF_CC1101_RSSI_THRESHOLD, default=-87): cv.int_range(
                 min=-95, max=-65
@@ -216,6 +253,7 @@ CONFIG_SCHEMA = cv.All(
     .extend(cv.COMPONENT_SCHEMA)
     .extend(cv.polling_component_schema("5000ms")),
     validate_keypads,
+    validate_pins,
     validate_c6_uarts,
     validate_auiaddr,
     validate_clocksync,

@@ -13,6 +13,7 @@ import re
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 
 from .. import AlarmComponent, alarm_panel_ns
 
@@ -121,11 +122,76 @@ def _validate(value):
         raise cv.Invalid(
             str(value[CONF_STATUS_SENSOR]) + " must be specified with partition value"
         )
+    if CONF_ZONE in value and CONF_PARTITION not in value:
+        raise cv.Invalid("Zone sensors must also specify a partition")
     if CONF_ZONE in value and CONF_EMULATED_ZONE in value and value[CONF_ZONE] < 8:
         raise cv.Invalid(
             "zone: value must be greater than 8.  First 8 zones are used for panel hardwired zones"
         )
     return value
+
+
+def _final_validate(config):
+    """Check a zone against the hub's settings, which this schema cannot see."""
+    full = fv.full_config.get()
+    hub = full.get("vista_alarm_panel")
+    if isinstance(hub, list):
+        hub = hub[0] if hub else None
+    if hub is None:
+        return config
+
+    # Partition status indicators come only from that partition's keypad
+    # traffic.  (Zones are not checked: a direct-RF zone updates without it.)
+    partition = config.get(CONF_PARTITION)
+    if (
+        CONF_STATUS_SENSOR in config
+        and partition is not None
+        and hub.get(f"keypad_addr_{partition}", 0) == 0
+    ):
+        raise cv.Invalid(
+            f"partition: {partition} has no keypad (keypad_addr_{partition} is 0 or "
+            "unset), so this indicator would never be updated."
+        )
+
+    if CONF_ZONE not in config or not config.get(CONF_EMULATED_ZONE, False):
+        return config
+    zone = config[CONF_ZONE]
+    if CONF_RFSERIAL in config:
+        if not hub.get("rf_receiver_emulation", False):
+            raise cv.Invalid(
+                f"Emulated RF zone {zone} requires rf_receiver_emulation: true -- its "
+                "messages are sent through the emulated RF receiver."
+            )
+        return config
+
+    # Emulated hardwired zone: carried by an emulated zone expander.
+    if hub.get("legacy_protocol", False):
+        if not 10 <= zone <= 17:
+            raise cv.Invalid(
+                f"Emulated zone {zone} is out of range. The SE-series emulated "
+                "expander carries zones 10-17."
+            )
+        return config
+    if not 9 <= zone <= 48:
+        raise cv.Invalid(
+            f"Emulated zone {zone} is out of range. Emulated expanders carry "
+            "zones 9-48 (addresses 7-11)."
+        )
+    # Expanders sit at addresses 7-11 (zones 9-16 at 7, ..., 41-48 at 11).
+    # The RF receiver address can also be 7, and only one device may answer.
+    exp_addr = 7 + (zone - 9) // 8
+    if (
+        hub.get("rf_receiver_emulation", False)
+        and hub.get("rf_receiver_addr", 0) == exp_addr
+    ):
+        raise cv.Invalid(
+            f"Emulated zone {zone} needs an expander at address {exp_addr}, which "
+            "rf_receiver_addr is already using."
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
