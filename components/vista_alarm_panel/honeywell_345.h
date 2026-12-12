@@ -45,7 +45,7 @@
 //                            Note: many sensors set bit 7 + bit 5 during a loop 2
 //                            fault; the real 5881 receiver may strip bit 5.
 //                    bit 4 : loop 3            → ECP 0x10
-//                    bit 3 : battery_low       → ECP 0x02
+//                    bit 3 : battery_low       → ECP 0x01
 //                    bit 2 : heartbeat         → ECP 0x04
 //                    bit 1 : (reserved)
 //                    bit 0 : (reserved)
@@ -57,7 +57,8 @@
 //   bit 5 (0x20) — loop 2 fault
 //   bit 4 (0x10) — loop 3 fault
 //   bit 2 (0x04) — supervision / heartbeat
-//   bit 1 (0x02) — low battery
+//   bit 0 (0x01) — low battery (confirmed: the panel shows LOBAT for 0x01
+//                  and ignores 0x02)
 // ---------------------------------------------------------------------------
 
 struct HoneywellPacket {

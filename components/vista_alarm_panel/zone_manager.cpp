@@ -322,6 +322,25 @@ void ZoneManager::set_zone_check(uint8_t zone_number, bool check) {
   publish_zone_(z);
 }
 
+// Every 5800-series message carries the battery bit, heartbeats included,
+// but heartbeats are kept out of zone state, and until now that took the
+// battery bit with it.  A low-battery flag could then only change on a
+// non-heartbeat message -- for a motion sensor, a trip -- so one low reading
+// (a weak cell sagging under a transmit) stuck in Home Assistant until the
+// next trip, while the panel had long since seen good-battery check-ins.
+// A heartbeat is the sensor's current word on its battery, so apply it.
+void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
+  ZoneMutexGuard guard(zone_mutex_);
+  Zone *zt = get_zone_by_rf_serial(serial);
+  if (zt == nullptr || !zt->active || zt->rflowbat == lowbat)
+    return;
+  zt->rflowbat = lowbat;
+  ESP_LOGI(TAG, "RF serial %" PRIu32 " (zone %d) low battery %s by heartbeat", serial, zt->zone,
+           lowbat ? "set" : "cleared");
+  publish_zone_(zt);
+  publish_zone_status_if_changed_();
+}
+
 void ZoneManager::set_zone_lowbat(uint8_t zone_number, bool low) {
   ZoneMutexGuard guard(zone_mutex_);
   Zone *z = zone_if_flag_differs_(zone_number, &Zone::rflowbat, low);
@@ -423,11 +442,15 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
 //   bit 4 (0x10) — loop 3
 //   bit 6 (0x40) — loop 4
 //   bit 2 (0x04) — supervision/heartbeat flag
-//   bit 1 (0x02) — low battery
-//   bit 0 (0x01) — unknown / additional heartbeat indicator
+//   bit 0 (0x01) — low battery
 //
-// Heartbeats (payload[5] & 0x04 || payload[5] & 0x01) are ignored for
-// zone state but the serial is still published to the rf_messages sensor.
+// 0x01 was long read as a second heartbeat flag, and 0x02 as low battery.
+// Injecting status bytes into a VISTA-20P (rev 10) settled it: 0x01 brings
+// up "LOBAT nn", 0x02 does nothing.  Reading 0x01 as a heartbeat had also
+// thrown away every low-battery message from a real receiver.
+//
+// Heartbeats (payload[5] & 0x04) are ignored for zone state but the
+// serial is still published to the rf_messages sensor.
 //
 // Returns the formatted serial string so PacketDispatcher can pass it to
 // the rf_messages text sensor, or an empty string if the checksum failed.
@@ -458,7 +481,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
   // Format the display string for the rf_messages sensor.
   // Without CC1101: "<serial>:0x<status>"        e.g. "231357:0x80"
   // With CC1101:    "<serial>:0x<status>:<N>dBm" e.g. "231357:0x80:-72dBm"
-  // The status byte encodes loop bits [7,6,5,4], lowbat [1], heartbeat [2,0].
+  // The status byte encodes loop bits [7,6,5,4], heartbeat [2], lowbat [0].
   const uint8_t status_byte = static_cast<uint8_t>(payload[5]);
   char serial_str[20];
   snprintf(serial_str, sizeof(serial_str), "%" PRIu32 "%04" PRIu32 ":0x%02X", serial / 10000, serial % 10000,
@@ -468,8 +491,10 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
   ESP_LOGI(TAG, "RFX: %s", serial_str);
 #endif
 
-  // Supervision / heartbeat packets: skip zone state update, still report serial.
-  if ((status_byte & 0x04) || (status_byte & 0x01)) {
+  // Supervision / heartbeat packets: skip zone state update, still report
+  // serial.  Only the battery bit is applied -- see apply_heartbeat_lowbat_().
+  if (status_byte & 0x04) {
+    apply_heartbeat_lowbat_(serial, (status_byte & 0x01) != 0);
 #ifdef CC1101_RECEIVER
     {
       ZoneMutexGuard guard(zone_mutex_);
@@ -496,7 +521,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
   if (zt != nullptr && zt->active) {
     const uint8_t mask = rfloop_to_mask(zt->rfloop);
     const bool open = (status_byte & mask) != 0;
-    const bool lowbat = (status_byte & 0x02) != 0;
+    const bool lowbat = (status_byte & 0x01) != 0;
 
     const int64_t now = esp_timer_get_time();
     zt->time = now;
@@ -553,9 +578,12 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
 #endif
   // Heartbeat packets carry no zone-state information.  The ECP path
   // still needs them for panel supervision, so they are not filtered
-  // in CC1101Receiver; guard here as a safety net.
-  if ((ecp_status & 0x04) || (ecp_status & 0x01))
+  // in CC1101Receiver; guard here as a safety net.  The battery bit is the
+  // exception -- see apply_heartbeat_lowbat_().
+  if (ecp_status & 0x04) {
+    apply_heartbeat_lowbat_(serial, (ecp_status & 0x01) != 0);
     return;
+  }
 
   ZoneMutexGuard guard(zone_mutex_);
 
@@ -565,7 +593,7 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
 
   const uint8_t mask = rfloop_to_mask(zt->rfloop);
   const bool open = (ecp_status & mask) != 0;
-  const bool lowbat = (ecp_status & 0x02) != 0;
+  const bool lowbat = (ecp_status & 0x01) != 0;
 
   const int64_t now = esp_timer_get_time();
   zt->last_direct_time = now;

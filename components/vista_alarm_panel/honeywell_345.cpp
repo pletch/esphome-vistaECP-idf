@@ -191,8 +191,12 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
           ecp |= 0x20;  // Loop 2
         if (ev & 0x10)
           ecp |= 0x10;  // Loop 3
+        // Low battery goes to bit 0 on the ECP side, not bit 1.  With 0x02
+        // the panel accepted every message and never registered a low
+        // battery; a check-in carrying 0x01 brought up "LOBAT 13" within a
+        // second (VISTA-20P rev 10).
         if (ev & 0x08)
-          ecp |= 0x02;
+          ecp |= 0x01;  // Low battery
         if (ev & 0x04)
           ecp |= 0x04;
 

@@ -321,6 +321,10 @@ class ZoneManager {
   // one sent.  Caller must hold zone_mutex_.
   void publish_zone_status_if_changed_();
 
+  // Apply the low-battery bit of an RF heartbeat to the sensor's zone,
+  // leaving open state alone.  Takes zone_mutex_ itself.
+  void apply_heartbeat_lowbat_(uint32_t serial, bool lowbat);
+
   // Guard+lookup helper for set_zone_* methods.  Caller must hold
   // zone_mutex_.  Returns z only when the flag at 'field' needs to
   // change; returns nullptr on missing/inactive/unchanged zone.
