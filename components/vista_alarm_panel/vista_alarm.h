@@ -9,6 +9,10 @@
 
 #pragma once
 
+#include <atomic>
+#include <string>
+#include <utility>
+
 #include "esphome/core/defines.h"
 #include "esphome/core/component.h"
 #include "esphome/core/application.h"
@@ -237,8 +241,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   void svc_set_panel_time_() {
     if (not_ready_("set_panel_time"))
       return;
-    aui_.request_time_sync(vistabus_,
-                           /*in_program_mode=*/false, this);
+    aui_.request_time_sync();
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
@@ -443,7 +446,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
 
   TaskHandle_t process_receive_q_handle_{nullptr};
   int64_t last_connection_check_{0};
-  volatile bool stop_requested_{false};
+  std::atomic<bool> stop_requested_{false};  // set by stop(), read by both tasks
   TaskHandle_t caller_task_{nullptr};
   // Set true at the end of setup(); gates service calls (see not_ready()).
   bool ready_{false};

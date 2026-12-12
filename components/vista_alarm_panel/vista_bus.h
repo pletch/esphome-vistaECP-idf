@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <atomic>
+
 /*
 The Vistabus class interfaces with the Ademco Vista Keybus via one (or optionally two) hardware UARTs on the ESP32
 family devices. The primary RX / TX traffic (yellow / green wires) is collected in the first required UART via a
@@ -277,8 +279,10 @@ class VistaBus {
   static constexpr const char *TAG = "vista-bus";
   gpio_num_t tx_pin_;       // Primary UART TX gpio.
   gpio_num_t monitor_pin_;  // RX-only gpio for the expansion-bus monitor UART.
-  bool panel_connected_;    // Becomes false if no data arrives for 30 s.
-  bool stop_requested_;     // Set by stop(); tasks exit their loops when true.
+  // Written by rx_tx_task, read by other tasks and the main loop.
+  std::atomic<bool> panel_connected_{false};  // Becomes false if no data arrives for 30 s.
+  // Set by stop() on the caller's task; the bus tasks exit their loops on it.
+  std::atomic<bool> stop_requested_{false};
 
   // Static trampoline functions required by xTaskCreate (which takes a plain
   // function pointer).  Each casts the void* arg back to VistaBus* and

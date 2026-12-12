@@ -61,6 +61,10 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
     request_.pending = false;
   }
 
+  // A time set requested by the set_panel_time service.
+  if (time_sync_requested_.exchange(false))
+    set_panel_time_(bus, in_program_mode, rtc);
+
   // Periodic panel clock synchronization.
   if (clock_.auto_sync && now > clock_.next_sync) {
     request_panel_time_(bus, in_program_mode);
@@ -278,14 +282,6 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
       process_zone_faults_(f2data, zones);
     request_.pending = false;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Manual trigger — exposed as an ESPHome service via VistaESPHome
-// ---------------------------------------------------------------------------
-
-void AUIManager::request_time_sync(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc) {
-  set_panel_time_(bus, in_program_mode, rtc);
 }
 
 // ---------------------------------------------------------------------------

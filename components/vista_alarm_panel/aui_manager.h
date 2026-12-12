@@ -13,6 +13,7 @@
 #include "zone_manager.h"                             // ZoneManager
 #include "helper_structs.h"                           // AUIDevice, AUIRequest, PanelClock
 #include "esphome/components/time/real_time_clock.h"  // time::RealTimeClock, ESPTime
+#include <atomic>
 #include <cstdint>
 
 namespace esphome::alarm_panel {
@@ -100,9 +101,11 @@ class AUIManager {
   // Manual triggers — expose as ESPHome services via VistaESPHome
   // -------------------------------------------------------------------
 
-  // Request a panel clock correction immediately.  Equivalent to the
-  // original AUIset_panel_time() service.
-  void request_time_sync(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc);
+  // Request a panel clock correction.  Equivalent to the original
+  // AUIset_panel_time() service.  Callable from any task: it only sets a
+  // flag, and the next tick() on the receive task sends the write, so the
+  // AUI sequence counters are only ever touched by that one task.
+  void request_time_sync() { time_sync_requested_.store(true); }
 
   // Apply a zone-fault bitmap the panel pushed unprompted -- record 03 of
   // its F8 status table (see PacketDispatcher::handle_f8_status_).  Byte n,
@@ -189,6 +192,9 @@ class AUIManager {
   // The last pushed fault map, zones 1-32 .. 97-128.  Re-touched on each
   // fault broadcast so those zones do not hit the TTL between pushes.
   uint32_t push_mask_[4]{0, 0, 0, 0};
+
+  // Set by request_time_sync(); consumed by tick().
+  std::atomic<bool> time_sync_requested_{false};
 };
 
 }  // namespace esphome::alarm_panel
