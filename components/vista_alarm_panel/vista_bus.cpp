@@ -10,6 +10,7 @@
 #include "vista_bus.h"
 #include <cinttypes>
 #include "constants.h"
+#include "expander_map.h"
 
 // Select the matching ECP protocol implementation.
 #ifndef LEGACY_SE_PROTOCOL
@@ -601,37 +602,9 @@ void VistaBus::monitor_rx_task_(void *args) {
 // Zone-expander helpers
 // ---------------------------------------------------------------------------
 
-// Map a zone number to the keybus address of the expander that owns it.
-// Expanders occupy consecutive 8-zone blocks starting at keybus address 7.
-// Returns 0 if the zone is not in a supported expander range.
-static uint8_t get_expander_address(uint8_t zone) {
-  // Expander address → zone range mapping:
-  //   address 7  →  zones  9–16
-  //   address 8  →  zones 17–24
-  //   address 9  →  zones 25–32
-  //   address 10 →  zones 33–40
-  //   address 11 →  zones 41–48
-  if (zone > 8 && zone < 17)
-    return 7;
-  if (zone > 16 && zone < 25)
-    return 8;
-  if (zone > 24 && zone < 33)
-    return 9;
-  if (zone > 32 && zone < 41)
-    return 10;
-  if (zone > 40 && zone < 49)
-    return 11;
-  return 0;
-}
-
 // Compute the bit mask for a zone within its expander's status/supervision byte.
 //
-// V20P:   each 8-zone block maps linearly, first zone at bit 7:
-//         bit 7 = zone 9, ..., bit 1 = zone 15, bit 0 = zone 16 (and likewise
-//         17–24, ..., 41–48).  0x80 >> ((zone - 1) & 7) gives that directly.
-//         An earlier 1 << (8 - (zone & 7)) form shifted the last zone of each
-//         block (16, 24, 32, 40, 48) to 1 << 8, which truncated to 0, so those
-//         zones never appeared in the F7 supervision reply.
+// V20P:   see expander_zone_bit() in expander_map.h.
 // SE:     zones 10–17 on the single fixed expander, zone 10 at bit 7, zone 17
 //         at bit 0 (linear left-to-right by zone number).
 static uint8_t get_zone_bit(uint8_t zone, bool legacy_protocol) {
@@ -639,7 +612,7 @@ static uint8_t get_zone_bit(uint8_t zone, bool legacy_protocol) {
     const uint8_t offset = static_cast<uint8_t>((zone - 10) & 0x07);
     return static_cast<uint8_t>(1u << (7 - offset));
   }
-  return static_cast<uint8_t>(0x80u >> ((zone - 1u) & 0x07u));
+  return esphome::alarm_panel::expander_zone_bit(zone);
 }
 
 // Expander address for a zone under the active protocol, or 0 if the zone is
@@ -649,7 +622,7 @@ static uint8_t get_zone_bit(uint8_t zone, bool legacy_protocol) {
 static uint8_t expander_address_for(uint8_t zone, bool legacy_protocol) {
   if (legacy_protocol)
     return (zone >= 10 && zone <= 17) ? 1 : 0;
-  return get_expander_address(zone);
+  return esphome::alarm_panel::expander_address_for_zone(zone);
 }
 
 // Linear search through the emulated_expanders vector for the given address.

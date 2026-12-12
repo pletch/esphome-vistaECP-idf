@@ -11,6 +11,7 @@
 #include "zone_manager.h"
 #include "sensor_interfaces.h"
 #include "constants.h"
+#include "expander_map.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -469,28 +470,14 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
   const uint8_t b2 = static_cast<uint8_t>(payload[2]);
   const uint8_t b3 = static_cast<uint8_t>(payload[3]);
 
-  int z = (b3 >> 5) & 0x07;
-
-  switch (addr) {
-    case 0x07:
-      z += 8 + (b2 << 3);
-      break;
-    case 0x08:
-      z += 16 + (b2 << 3);
-      break;
-    case 0x09:
-      z += 24 + (b2 << 3);
-      break;
-    case 0x0A:
-      z += 32 + (b2 << 3);
-      break;
-    case 0x0B:
-      z += 40 + (b2 << 3);
-      break;
-    default:
-      ESP_LOGW(TAG, "FA packet: unrecognized expander address 0x%02X", addr);
-      return;
+  const uint16_t first_zone = expander_first_zone(addr);
+  if (first_zone == 0) {
+    ESP_LOGW(TAG, "FA packet: unrecognized expander address 0x%02X", addr);
+    return;
   }
+  // Position in the block from bits 7-5 of byte 3 (the block's last zone
+  // reads 0, with byte 2 = 1 adding the 8).
+  const int z = ((b3 >> 5) & 0x07) + (first_zone - 1) + (b2 << 3);
 
   const bool open = (b3 >> 4) & 0x01;
   Zone *zt = get_zone(static_cast<uint16_t>(z));

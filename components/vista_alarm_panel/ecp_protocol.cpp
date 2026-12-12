@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include "vista_bus.h"
+#include "expander_map.h"
 
 VistaECP::VistaECP(VistaBus &vistabus) : vistabus_(vistabus) {}
 
@@ -1151,25 +1152,9 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
     if (legacy) {
       req_addr = 1;  // legacy SE protocol uses a single fixed address
     } else {
-      switch (static_cast<uint8_t>(val >> 8)) {
-        case 0x02:
-          req_addr = 7;
-          break;  // zones  9–16
-        case 0x04:
-          req_addr = 8;
-          break;  // zones 17–24
-        case 0x08:
-          req_addr = 9;
-          break;  // zones 25–32
-        case 0x10:
-          req_addr = 10;
-          break;  // zones 33–40
-        case 0x20:
-          req_addr = 11;
-          break;  // zones 41–48
-        default:
-          break;
-      }
+      const uint8_t address = esphome::alarm_panel::expander_address_from_poll_bit(static_cast<uint8_t>(val >> 8));
+      if (address != 0)
+        req_addr = address;
     }
     ESP_LOGD(TAG, "dispatch_extFA: decoded expander address %d from bitmask 0x%02X", req_addr,
              static_cast<uint8_t>(val >> 8));

@@ -27,6 +27,7 @@ Written by Tim Pletcher.
 */
 #pragma once
 
+#include "expander_map.h"
 #include "protocol_base.h"
 
 // Implements the Vista 15P / 20P variant of the ECP bus protocol.
@@ -231,17 +232,10 @@ class Vista20P : public ProtocolBase<Vista20P> {
     char type = cbuf[4];
     char seq = cbuf[3];
     char lcbuf[5];
-    bool valid_address = false;
-    uint8_t address = 0;
     uint8_t exp_sequence = (seq == 0x20 || seq == 0x21 ? 0x34 : 0x31);
 
-    for (int index = 1; index <= 5; index++) {
-      if (cbuf[2] == 0x01 << index) {
-        address = 6 + index;
-        valid_address = true;
-        break;
-      }
-    }
+    const uint8_t address = esphome::alarm_panel::expander_address_from_poll_bit(static_cast<uint8_t>(cbuf[2]));
+    const bool valid_address = address != 0;
 
     if (!vistabus_.emulated_expanders.empty() && valid_address)  // check if any emulated expanders are present
     {
