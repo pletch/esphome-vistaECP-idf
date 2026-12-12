@@ -264,6 +264,10 @@ CONFIG_SCHEMA = cv.All(
     )
     .extend(cv.COMPONENT_SCHEMA)
     .extend(cv.polling_component_schema("5000ms")),
+    # The bus, RF and UART code is written against ESP-IDF and FreeRTOS on
+    # ESP32; say so at validation rather than failing at compile.
+    cv.only_on_esp32,
+    cv.only_with_framework("esp-idf"),
     validate_keypads,
     validate_pins,
     validate_c6_uarts,
