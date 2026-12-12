@@ -18,7 +18,7 @@ FreeRTOS Task that handles both data receipt and writing to the bus. If configur
 instantiated to handle the second optional UART to receive additional data emitted to the bus on the TX (green wire)
 associated with expansion devices such as RF wireless sensors.
 
-Data from expander modules and relay mddules is not currently handled as I have no devices with which to test.
+Zone reports from physical expander modules are decoded from the monitor UART; relay modules are not handled.
 
 Data is exchanged / exposed with calling application via separate FreeRTOS Queues.
 

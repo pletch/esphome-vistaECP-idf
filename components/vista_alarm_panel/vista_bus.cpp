@@ -400,7 +400,7 @@ void VistaBus::cache_baud_clock() {
 //  1. Device messages: if the deviceMsgQueue holds a pending expander or RF
 //     notification and no transmission is already in progress, a type-2
 //     "pulse" (F1 poll) is sent to the target device to open a reply window.
-//     Messages older than 5 s are discarded to avoid stale state.
+//     Messages older than K_DEVICE_MSG_MAX_WAIT_US (20 s) are discarded.
 //
 //  2. Stop detection: once the monitor task has also exited the loop can
 //     safely break and the task deletes itself.
@@ -441,7 +441,7 @@ void VistaBus::rx_tx_task_(void *args) {
         request_f1_(q_msg.address);
         request_f1_time_ = esp_timer_get_time();
       } else {
-        // Message has been waiting > 5 s with no F1 window — drop it.
+        // Message has waited K_DEVICE_MSG_MAX_WAIT_US with no F1 window — drop it.
         xQueueReceive(deviceMsgQueue, &q_msg, pdMS_TO_TICKS(0));
         ESP_LOGE(TAG,
                  "Dropping msg for device at address %d — no F1 window in %llu s. "

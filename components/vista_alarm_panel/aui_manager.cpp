@@ -387,9 +387,9 @@ void AUIManager::get_zone_faults_(VistaBus &bus) {
   // Yield to the expander/RF relay.  requestF1() and writedirect()
   // share a single outgoing slot, and this query holds it for a whole
   // poll cycle -- 1.7 to 2.6 s measured, waiting for the panel to poll
-  // our AUI address.  A queued RF message is dropped after 5 s without
-  // an F1 window, so two or three queries in a row are enough to lose
-  // one.
+  // our AUI address.  A queued RF message is dropped after
+  // K_DEVICE_MSG_MAX_WAIT_US (20 s) without an F1 window, so a run of
+  // back-to-back queries can still cost one.
   //
   // Losing one matters far more than this query does.  The panel has no
   // receiver of its own for a CC1101 sensor; the relay is the only way

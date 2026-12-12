@@ -462,9 +462,9 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
 
   ZoneMutexGuard guard(zone_mutex_);
 
-  // payload is const char* (signed on Xtensa): read every byte through
-  // uint8_t before shifting.  payload[3] >> 5 on a byte of 0x80 would
-  // otherwise be -4 rather than 4.
+  // Read every byte through uint8_t before shifting, so the result does not
+  // depend on whether char is signed (unsigned on the ESP-IDF compilers,
+  // signed on a typical host build).
   const uint8_t addr = static_cast<uint8_t>(payload[0]);
   const uint8_t b2 = static_cast<uint8_t>(payload[2]);
   const uint8_t b3 = static_cast<uint8_t>(payload[3]);

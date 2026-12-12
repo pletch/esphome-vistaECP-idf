@@ -41,10 +41,9 @@ uint8_t calc_chksum_two(const char *cbuf, int start, int len) {
 // the stored checksum at cbuf[len-1].
 bool valid_chksum_two(const char *cbuf, int start, int len)  // 2's complement negation
 {
-  // Both sides are compared as uint8_t.  Without the casts the comparison
-  // relied on 'char' being signed, which is true on Xtensa but not on the
-  // RISC-V ESP32 targets (C3/C6/H2/P4) where GCC defaults char to unsigned —
-  // there, every checksum with the high bit set would have been rejected.
+  // Both sides are compared as uint8_t, so the result does not depend on
+  // whether 'char' is signed.  (The ESP-IDF GCCs, Xtensa and RISC-V alike,
+  // make it unsigned; a host build for unit tests would make it signed.)
   uint8_t sum = 0;
   for (int x = start; x < len - 1; x++) {
     sum += static_cast<uint8_t>(cbuf[x]);

@@ -310,7 +310,8 @@ inline constexpr int64_t K_ALARM_STEADY_MIN_US = 8'000'000LL;
 // The panel rebroadcasts a fault every second or two for as long as one is
 // present.  Answering every broadcast keeps the single outgoing bus slot busy
 // almost continuously, which starves the expander/RF relay that requestF1()
-// needs -- and a relayed message is dropped after 5 s without an F1 window.
+// needs -- and a relayed message is dropped after K_DEVICE_MSG_MAX_WAIT_US
+// without an F1 window.
 // The fault list does not change fast enough for the traffic to be worth it.
 inline constexpr int64_t K_AUI_ZONE_QUERY_MIN_INTERVAL_US = 15LL * 1000 * 1000;
 

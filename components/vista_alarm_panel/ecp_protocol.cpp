@@ -412,8 +412,8 @@ void VistaECP::dispatch_f2() {
   received_packet.payload[1] = data[0];
 
   // Read 'length' body bytes into the payload starting at offset 2.
-  // payload is char (signed): read the length byte through uint8_t so a value
-  // above 0x7F is not seen as negative.  get_packet_event clamps it to sizeof(data).
+  // Read the length byte through uint8_t so a value above 0x7F is never seen
+  // as negative, whatever the signedness of char.  get_packet_event clamps it to sizeof(data).
   rx_bytes = this->get_packet_event(
       &received_packet, data, 2, static_cast<int>(static_cast<uint8_t>(received_packet.payload[1])), vistabus_.uart_num,
       pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue, sizeof(data));
