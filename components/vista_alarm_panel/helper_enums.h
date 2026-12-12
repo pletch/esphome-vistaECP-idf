@@ -39,6 +39,11 @@ enum class PacketType : uint8_t {
   CHKSUM_FAIL = 0xCF,
   AUI = 0xF2,
   KEYPAD_ACK = 0xF6,
+  // Not a bus header: marks the panel's echo of our keypad sequence byte,
+  // queued by dispatch_f6 so the dispatcher can advance that keypad's
+  // sequence.  Kept apart from KEYPAD_ACK (the F6 poll itself), whose
+  // payload[0] is the 0xF6 header, not an echo.
+  KEYPAD_ECHO = 0xE6,
   KEYPAD = 0xF7,
   STATUS_TABLE = 0xF8,  // F8 status table pushed to the device at address 25
   LONG_RANGE_RADIO = 0xF9,

@@ -437,9 +437,13 @@ void VistaECP::dispatch_f6(const SendPacket &pkt_to_send) {
   received_packet.type = 0;
   received_packet.payload[0] = 0xF6;
 
-  // Read the address byte.
+  // Read the address byte.  On a timeout data[0] would be stack garbage, and
+  // acting on it -- worse, matching it against our keypad address -- could
+  // transmit into a window the panel never opened.
   int rx_bytes =
       this->uart_read_bytes_event(vistabus_.uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue);
+  if (rx_bytes != 1)
+    return;
 
   // Notify the monitor task so it can read the corresponding expansion-bus packet.
   if (data[0] != 0 && vistabus_.monitor_rx_task_Handle != nullptr) {
@@ -497,9 +501,16 @@ void VistaECP::dispatch_f6(const SendPacket &pkt_to_send) {
         // Panel echoed the correct sequence number — send acknowledged.
         this->req_to_send = false;
         this->pulse_marked = false;
-#ifdef DEBUG_LOG
-        xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(20));
-#endif
+        // Tell the dispatcher, which advances this keypad's sequence for the
+        // next send.  Always, not only in debug builds: the sequence is
+        // protocol state, not logging.  Not for an AUI address (source 0xF2):
+        // AUIManager keeps its own sequence, and an AUI echo's low nibble
+        // could match a keypad's (address 1 vs keypad 17).
+        if (received_packet.source != 0xF2) {
+          received_packet.source = static_cast<int>(PacketType::KEYPAD_ECHO);
+          received_packet.size = 1;
+          xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(20));
+        }
       }
 
       if (this->req_to_send) {

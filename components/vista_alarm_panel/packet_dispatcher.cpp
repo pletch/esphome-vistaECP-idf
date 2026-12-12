@@ -117,8 +117,11 @@ void PacketDispatcher::dispatch_one() {
     } else if (src == 0xF9) {
       // LRR (Long-Range Radio) / Contact-ID event.
       handle_lrr_packet_(payload, size);
-    } else if (payload[0] != 0 && src == static_cast<int>(PacketType::KEYPAD_ACK)) {
-      // F6 keypad-ACK: advance the outgoing sequence counter.
+    } else if (src == static_cast<int>(PacketType::KEYPAD_ECHO)) {
+      // The panel echoed our keypad's sequence byte: advance the counter.
+      // (The F6 poll packets, source KEYPAD_ACK, carry the 0xF6 header in
+      // payload[0] and used to land here too, advancing keypad 22's
+      // sequence on every poll.)
       if (cfg_.partitions != nullptr)
         cfg_.partitions->on_keypad_ack(static_cast<uint8_t>(payload[0]));
     } else if (src == 0xCF) {
@@ -508,6 +511,9 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
       break;
     case PacketType::KEYPAD_ACK:
       snprintf(device, sizeof(device), "KPA");
+      break;
+    case PacketType::KEYPAD_ECHO:
+      snprintf(device, sizeof(device), "KPE");
       break;
     case PacketType::KEYPAD:
       snprintf(device, sizeof(device), "KPD");
