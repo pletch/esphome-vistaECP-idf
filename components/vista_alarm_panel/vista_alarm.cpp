@@ -306,6 +306,17 @@ void VistaESPHome::dump_config() {
 }
 
 void VistaESPHome::stop() {
+  // Refuse service calls from here on: nothing will drain sendQueue once the
+  // bus tasks have exited, so commands would only fill it.
+  ready_ = false;
+
+#ifdef CC1101_RECEIVER
+  // Likewise stop the radio feeding deviceMsgQueue, which nothing will
+  // drain either; every packet would otherwise log a queue-full error.
+  if (cc1101_receiver_ != nullptr)
+    cc1101_receiver_->suspend();
+#endif
+
   // Publish caller_task_ BEFORE stop_requested_.  vistabus_.stop() below
   // blocks for several hundred ms, during which the receive task can
   // observe stop_requested_, read a still-null caller_task_, and delete

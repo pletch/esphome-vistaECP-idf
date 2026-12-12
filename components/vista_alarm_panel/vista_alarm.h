@@ -232,7 +232,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   // warning and returning makes the misuse visible instead of surprising.
   bool not_ready_(const char *what) const {
     if (!ready_) {
-      ESP_LOGW(TAG, "%s called before setup complete — ignored", what);
+      ESP_LOGW(TAG, "%s called while the bus is not running — ignored", what);
       return true;
     }
     return false;
