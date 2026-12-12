@@ -90,7 +90,7 @@ void VistaBus::begin(int uartnum, int rxpin, int txpin, int extuartnum, int moni
     return;
   }
 
-  // Initialise the primary UART for bidirectional ECP keypad traffic.
+  // Initialize the primary UART for bidirectional ECP keypad traffic.
   init_uart_(this->uart_num, this->rx_pin, this->tx_pin_);
 
   // The primary RX/TX task runs at the highest possible FreeRTOS priority so
@@ -101,7 +101,7 @@ void VistaBus::begin(int uartnum, int rxpin, int txpin, int extuartnum, int moni
   // init_uart() above, which runs on the caller's core (core 0), so pinning the
   // consumer to core 1 put a cross-core wakeup on the path of every single UART
   // event.  Leaving the task unpinned lets the scheduler keep it with its
-  // interrupt.  Do not "optimise" this without measuring frame failure rate.
+  // interrupt.  Do not "optimize" this without measuring frame failure rate.
   // Capture the register image of each ECP line rate now, while nothing is
   // time-critical, so the preamble handler can switch rates with two stores.
   cache_baud_clock();
@@ -468,7 +468,7 @@ void VistaBus::rx_tx_task_(void *args) {
 
 #ifdef DEBUG_PULSE
     // Capture a single burst of RMT pulse data after 60 s of operation
-    // to allow the bus to stabilise before sampling.
+    // to allow the bus to stabilize before sampling.
     if (now > 60LL * 1000 * 1000) {
       ESP_LOGE(TAG, "Collecting pulse pattern at %lld", now);
       capture_pulse_pattern_(this->rx_pin);

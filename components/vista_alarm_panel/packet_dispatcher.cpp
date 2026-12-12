@@ -90,7 +90,7 @@ void PacketDispatcher::dispatch_one() {
       ESP_LOGI(TAG, "Beeps: %d", flags.beeps);
       if (cfg_.partitions != nullptr && cfg_.zones != nullptr)
         cfg_.partitions->process_status_flags(flags, *cfg_.zones, cfg_.ttl);
-      // HITSTAR: panel requests acknowledgement via a "*" keypress.
+      // HITSTAR: panel requests acknowledgment via a "*" keypress.
       if (flags.system_flag && strstr(flags.prompt2, HITSTAR) && cfg_.cmd != nullptr)
         cfg_.cmd->keypress("*", flags.partition);
     } else if (src == 0xDD) {
@@ -103,7 +103,7 @@ void PacketDispatcher::dispatch_one() {
         ESP_LOGI(TAG, "Beeps: %d", flags.beeps);
         if (cfg_.partitions != nullptr && cfg_.zones != nullptr)
           cfg_.partitions->process_status_flags(flags, *cfg_.zones, cfg_.ttl);
-        // HITSTAR: panel requests acknowledgement via a "*" keypress.
+        // HITSTAR: panel requests acknowledgment via a "*" keypress.
         if (flags.system_flag && strstr(flags.prompt1, HITSTAR) && cfg_.cmd != nullptr)
           cfg_.cmd->keypress("*", flags.partition);
       }

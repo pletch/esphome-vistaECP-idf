@@ -183,7 +183,7 @@ void ZoneManager::register_zone(VistaEcpBinarySensor *sensor, uint8_t partition,
 #ifdef CC1101_RECEIVER
   z.rfnext_hb = (rf_serial != 0 && !emulated) ? 0 : 1;
 #else
-  z.rfnext_hb = 1;  // non-zero sentinel: heartbeat timer not yet initialised
+  z.rfnext_hb = 1;  // non-zero sentinel: heartbeat timer not yet initialized
 #endif
   z.active = true;
   zones_.push_back(z);
@@ -423,7 +423,7 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
       z += 40 + (b2 << 3);
       break;
     default:
-      ESP_LOGW(TAG, "FA packet: unrecognised expander address 0x%02X", addr);
+      ESP_LOGW(TAG, "FA packet: unrecognized expander address 0x%02X", addr);
       return;
   }
 
@@ -593,7 +593,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
 // to update zone state and publish to Home Assistant without waiting for the
 // panel's F1 poll → FA/FB round-trip.
 //
-// Records last_direct_time so that on_rf_zone_packet() can recognise and
+// Records last_direct_time so that on_rf_zone_packet() can recognize and
 // suppress the later ECP-path echo for the same event.
 // ---------------------------------------------------------------------------
 
@@ -791,7 +791,7 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
 // ---------------------------------------------------------------------------
 // RF heartbeat emulation
 //
-// Initialises heartbeat timers for all RF zones immediately after the task
+// Initializes heartbeat timers for all RF zones immediately after the task
 // starts (staggered within the first 1–10 minutes so they do not all fire
 // simultaneously), then fires periodic supervision messages at 70–90 minute
 // intervals with random jitter.

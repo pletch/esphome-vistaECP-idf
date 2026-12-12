@@ -18,7 +18,7 @@
  * then wait for the panel to respond with an F6 ACK before sending the actual payload.
  *
  * This class implements:
- *   - The ISR glue needed to synchronise the pulse-mark timing with the panel's poll clock.
+ *   - The ISR glue needed to synchronize the pulse-mark timing with the panel's poll clock.
  *   - Low-level helpers for assembling / disassembling ECP frames.
  *   - Dispatch handlers for each panel command type (0xF2–0xFB).
  *   - Extension dispatch handlers that read the same data from the monitor UART.
@@ -156,7 +156,7 @@ class VistaECP {
   // Send the ECP address pulse mark for 'address' on 'uartNum'.
   // The pulse consists of 1–3 bytes whose bits encode the address as a one-hot
   // bitmask (active-low).  GPIO edge interrupts on the RX pin are used via
-  // xTaskNotifyWait() to synchronise each byte with the panel's clock edges.
+  // xTaskNotifyWait() to synchronize each byte with the panel's clock edges.
   void mark_pulse_(int uart_num, uint8_t address);
 
   // GPIO ISR handler — fires on any edge of the RX pin.

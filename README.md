@@ -30,7 +30,7 @@ This is a highly modified fork of [Dilbert66/esphome-vistaECP](https://github.co
 
 - Uses one or two hardware UARTs on the ESP32 instead of software GPIO bit-banging. This provides more reliable, timing-accurate communication with the panel.
 - Complete Arduino dependency removed — targets ESP-IDF v5.4+ natively, the recommended ESPHome framework.
-- FreeRTOS tasks and queues used for all UART communication and inter-task signalling, including complete fidelity of 2400 baud preamble byte response handling.
+- FreeRTOS tasks and queues used for all UART communication and inter-task signaling, including complete fidelity of 2400 baud preamble byte response handling.
 - Relay board emulation removed; expander emulation retained.
 - Targeted exclusively at the ESPHome API — standalone MQTT removed.
 - Additional Config validation added.
@@ -111,7 +111,7 @@ To prevent the ECP path's later publish from causing spurious state flapping in 
 
 #### Direct path for emulated zones
 
-The same direct-publish behaviour applies to **emulated zones** (both hardwired expander zones and virtual RF zones) driven by the `set_zone_fault` Home Assistant service. When `set_zone_fault` is called, the zone state is published to Home Assistant immediately — before the fault is forwarded to the panel over the ECP bus. The ECP echo that arrives later (FA expander packet for hardwired zones, FB RF packet for virtual RF zones) is suppressed by the same 3-second timestamp guard, preventing duplicate transitions in HA.
+The same direct-publish behavior applies to **emulated zones** (both hardwired expander zones and virtual RF zones) driven by the `set_zone_fault` Home Assistant service. When `set_zone_fault` is called, the zone state is published to Home Assistant immediately — before the fault is forwarded to the panel over the ECP bus. The ECP echo that arrives later (FA expander packet for hardwired zones, FB RF packet for virtual RF zones) is suppressed by the same 3-second timestamp guard, preventing duplicate transitions in HA.
 
 The CC1101 module connects to the ESP32 via SPI. All five pins must be configured together:
 
@@ -142,7 +142,7 @@ When the CC1101 is enabled, these diagnostic sensors are created automatically a
 | RF Time Since Valid Packet | Seconds since any packet last passed its CRC, including heartbeats and duplicates. Worked out on the main loop, so it keeps climbing even if the receive task stops. The best one to alert on: with every sensor sending a heartbeat at least hourly, anything well past an hour means the receiver is not hearing them. |
 | RF Sensors Overdue | How many enrolled physical RF sensors have gone 75 minutes unheard. A steady 1 usually means one sensor has a problem, such as its battery. Two or more with nothing heard points at the receiver, which triggers a radio re-init. |
 | RF Capture Restarts | Times the RMT capture channel was restarted. On the ESP32-S3 this is mostly the lost-EOF workaround: the IDF driver in DMA mode occasionally misses the end of a capture and would otherwise stop receiving for good. Each restart costs about a quarter second of reception and logs an `RMT capture stalled` warning. A few a day is expected on the S3. |
-| RF Radio Re-inits | Full CC1101 re-initialisations by the receiver watchdog, after missed heartbeats or a lost register configuration. Normally 0. |
+| RF Radio Re-inits | Full CC1101 re-initializations by the receiver watchdog, after missed heartbeats or a lost register configuration. Normally 0. |
 
 An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwarding counters.
 

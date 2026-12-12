@@ -353,12 +353,12 @@ void CC1101Receiver::check_health(int64_t now) {
       consecutive_reinits_++;
     }
     if (sensors_missed && !watchdog_expired) {
-      ESP_LOGE(TAG, "Watchdog: %u sensors overdue, no valid packet in %lld s — re-initialising CC1101",
+      ESP_LOGE(TAG, "Watchdog: %u sensors overdue, no valid packet in %lld s — re-initializing CC1101",
                static_cast<unsigned>(missed), silence_us / 1000000);
     } else if (watchdog_expired) {
-      ESP_LOGE(TAG, "Watchdog: no valid packet in %lld s — re-initialising CC1101", silence_us / 1000000);
+      ESP_LOGE(TAG, "Watchdog: no valid packet in %lld s — re-initializing CC1101", silence_us / 1000000);
     } else {
-      ESP_LOGE(TAG, "Watchdog: CC1101 lost its configuration — re-initialising");
+      ESP_LOGE(TAG, "Watchdog: CC1101 lost its configuration — re-initializing");
     }
     if (!radio_.begin()) {
       ESP_LOGE(TAG, "CC1101 begin() failed during watchdog recovery — rebooting");

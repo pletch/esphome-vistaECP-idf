@@ -14,8 +14,8 @@
 #include "freertos/task.h"
 #include "helper_enums.h"
 
-// Every member carries a default member initialiser so that a plain
-// `ReceivedPacket p;` is fully initialised.  'size' in particular is consumed
+// Every member carries a default member initializer so that a plain
+// `ReceivedPacket p;` is fully initialized.  'size' in particular is consumed
 // directly as a memcpy length by VistaBus::read_packet(), so an indeterminate
 // value there is an unbounded stack write.
 struct ReceivedPacket {
@@ -140,7 +140,7 @@ struct LightStates {
 };
 
 struct PartitionState {
-  // Must have an initialiser: add_partition() default-initialises Partition,
+  // Must have an initializer: add_partition() default-initializes Partition,
   // and process_status_flags() compares against this on the very first F7.
   SysState previous_system_states{SysState::UNAVAILABLE};
   // Latest decoded frame; keep separate because is_armed() reads this cache.

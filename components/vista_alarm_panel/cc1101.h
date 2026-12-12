@@ -119,7 +119,7 @@ class CC1101 {
   //       mode (IOCFG0=0x0D): high when carrier present, low otherwise.
   CC1101(int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t spi_host = SPI2_HOST);
 
-  // Initialise SPI bus, load register config, enter RX mode.
+  // Initialize SPI bus, load register config, enter RX mode.
   // Returns false if the chip does not respond (VERSION register unreadable).
   // Safe to call again to recover the chip: the SPI device and GPIO setup only
   // happen once.

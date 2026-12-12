@@ -63,7 +63,7 @@ class VistaEcpTextSensor;
 // Thread safety:
 //   on_rf_direct() is called from VistaESPHome::rf_direct_task().
 //   All other methods are called from the processReceiveQueue task.
-//   zone_mutex_ serialises access between the two tasks.
+//   zone_mutex_ serializes access between the two tasks.
 // -----------------------------------------------------------------------
 class ZoneManager {
  public:
@@ -390,7 +390,7 @@ class ZoneManager {
   // See set_faults_pushed().
   bool faults_pushed_{false};
 
-  // Mutex serialising access to zones_ between rf_direct_task and
+  // Mutex serializing access to zones_ between rf_direct_task and
   // processReceiveQueue.  Created in the constructor; must be taken
   // before any read or write of zones_ from either task.
   SemaphoreHandle_t zone_mutex_{nullptr};

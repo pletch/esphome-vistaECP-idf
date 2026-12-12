@@ -241,7 +241,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialised for std::string but not for const std::string &, and it is
+  // specialized for std::string but not for const std::string &, and it is
   // declared without a generic definition, so a reference would compile and
   // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -254,7 +254,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialised for std::string but not for const std::string &, and it is
+  // specialized for std::string but not for const std::string &, and it is
   // declared without a generic definition, so a reference would compile and
   // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -267,7 +267,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialised for std::string but not for const std::string &, and it is
+  // specialized for std::string but not for const std::string &, and it is
   // declared without a generic definition, so a reference would compile and
   // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -297,7 +297,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialised for std::string but not for const std::string &, and it is
+  // specialized for std::string but not for const std::string &, and it is
   // declared without a generic definition, so a reference would compile and
   // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -308,7 +308,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   }
 
   // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialised for std::string but not for const std::string &, and it is
+  // specialized for std::string but not for const std::string &, and it is
   // declared without a generic definition, so a reference would compile and
   // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)

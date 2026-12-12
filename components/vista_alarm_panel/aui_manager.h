@@ -20,7 +20,7 @@ namespace esphome::alarm_panel {
 // AUIManager
 //
 // Owns all AUI (Advanced User Interface) protocol interactions with the
-// Honeywell Vista panel: panel clock synchronisation and zone-fault
+// Honeywell Vista panel: panel clock synchronization and zone-fault
 // queries via the F2 packet sub-protocol.
 //
 // The AUI bus uses a separate addressing and sequencing scheme from the
@@ -46,7 +46,7 @@ namespace esphome::alarm_panel {
 //   2. Call tick() each iteration of the receive task loop.
 //   3. Call on_f2_packet_with_bus() from PacketDispatcher when an F2
 //      packet arrives.  Zone-fault broadcasts (F2 sub-type 0x6x) are
-//      recognised and answered from inside that call.
+//      recognized and answered from inside that call.
 //   4. Optionally call request_time_sync() as an ESPHome service.
 //
 // Thread safety:
@@ -63,7 +63,7 @@ class AUIManager {
   // disables all AUIoperations (every method guards on device_.address != 0).
   void set_device_address(uint8_t addr);
 
-  // Enable or disable automatic panel clock synchronisation.
+  // Enable or disable automatic panel clock synchronization.
   // When true, the panel time is requested every 6 hours and
   // corrected if the drift exceeds 60 seconds.
   void set_auto_sync(bool enabled);
@@ -73,7 +73,7 @@ class AUIManager {
   // -------------------------------------------------------------------
 
   // Expire timed-out zone-fault requests and trigger periodic clock
-  // synchronisation when due.
+  // synchronization when due.
   //
   // in_program_mode — suppresses AUI writes while the panel is in
   //                   programming mode.

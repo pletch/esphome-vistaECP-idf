@@ -25,7 +25,7 @@ namespace esphome::alarm_panel {
 //
 // Lifecycle:
 //   Constructed once during VistaESPHome::setup(), after VistaBus and
-//   PartitionManager are initialised.  set_access_code() and
+//   PartitionManager are initialized.  set_access_code() and
 //   set_quick_arm() must be called before any arm/disarm method is used.
 //
 // Thread safety:

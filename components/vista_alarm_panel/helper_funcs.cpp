@@ -26,7 +26,7 @@ bool valid_chksum(const char *cbuf, int start, int len) {
 // ~sum + 1 produces the byte that, when appended to the frame, makes the
 // entire frame sum to 0x00 modulo 256.
 uint8_t calc_chksum_two(const char *cbuf, int start, int len) {
-  // 'start' is honoured: the loop previously began at 0 regardless, which was
+  // 'start' is honored: the loop previously began at 0 regardless, which was
   // harmless only because every caller passes start == 0.
   uint8_t chksum = 0;
   for (int x = start; x < start + len; x++) {

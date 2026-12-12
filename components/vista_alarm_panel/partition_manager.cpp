@@ -230,7 +230,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // All mutation goes through ZoneManager's own accessors, each of
   // which takes zone_mutex_ internally.  Writing through a raw Zone*
   // returned by get_zone() would leave half of these updates outside
-  // the lock that serialises zones_ against rf_direct_task.
+  // the lock that serializes zones_ against rf_direct_task.
   //
   // A number with no zone slot (above 255, e.g. an 800-series device
   // number on a commercial panel) becomes 0, which matches no registered

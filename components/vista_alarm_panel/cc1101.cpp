@@ -24,7 +24,7 @@
 //
 // Because the output is the raw demodulator signal, not a resampled bitstream,
 // the DRATE register setting does not affect what appears on GDO0.  BSCFG is
-// disabled (0x00) for the same reason — bit synchronisation is irrelevant
+// disabled (0x00) for the same reason — bit synchronization is irrelevant
 // in async mode.
 //
 // Key parameters:
@@ -105,7 +105,7 @@ static const RegVal kConfig[] = {
 
     // Frequency offset compensation — not applicable for OOK.
     {CC1101Reg::FOCCFG, 0x00},
-    // Bit synchronisation — disabled (0x00) in Asynchronous Serial Mode.
+    // Bit synchronization — disabled (0x00) in Asynchronous Serial Mode.
     // BSCFG only affects the resampled FIFO bitstream, not the async output.
     {CC1101Reg::BSCFG, 0x00},
 
@@ -145,7 +145,7 @@ CC1101::CC1101(int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t
     : spi_host_(spi_host), mosi_(mosi), miso_(miso), sck_(sck), csn_(csn), gdo0_(gdo0) {}
 
 // ---------------------------------------------------------------------------
-// Initialisation
+// Initialization
 // ---------------------------------------------------------------------------
 
 bool CC1101::begin() {
@@ -165,7 +165,7 @@ bool CC1101::begin() {
 
     esp_err_t ret = spi_bus_initialize(spi_host_, &buscfg, SPI_DMA_CH_AUTO);
     if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
-      // ESP_ERR_INVALID_STATE means the bus is already initialised — acceptable.
+      // ESP_ERR_INVALID_STATE means the bus is already initialized — acceptable.
       ESP_LOGE(TAG, "SPI bus init failed: %s", esp_err_to_name(ret));
       return false;
     }

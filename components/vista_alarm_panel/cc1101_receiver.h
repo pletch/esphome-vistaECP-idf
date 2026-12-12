@@ -64,7 +64,7 @@ class CC1101Receiver {
   // spi_host: IDF SPI host to use (SPI2_HOST or SPI3_HOST, default SPI2_HOST).
   CC1101Receiver(VistaBus &bus, int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t spi_host = SPI2_HOST);
 
-  // Initialise the CC1101 hardware and start the receive task.
+  // Initialize the CC1101 hardware and start the receive task.
   // Returns false if the CC1101 does not respond (check wiring / power).
   bool begin();
 

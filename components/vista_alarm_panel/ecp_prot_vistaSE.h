@@ -11,13 +11,13 @@
 VistaSE protocol implementation (legacy Vista SE panel family).
 
 Derived from ProtocolBase<VistaSE> via CRTP, this class supplies the panel-specific
-behaviour for the legacy ECP bus used by older Ademco Vista SE panels.
+behavior for the legacy ECP bus used by older Ademco Vista SE panels.
 
 Key differences from Vista20P:
   - Data is sent at 2400 baud, 5 data bits, 1 stop bit (no parity on the SE bus).
   - Multi-character payloads are split into individual single-byte packets and
     re-queued so that each character is sent in its own bus write window.
-  - The monitor task is synchronised via FreeRTOS task notifications (0x11 = break
+  - The monitor task is synchronized via FreeRTOS task notifications (0x11 = break
     detected, 0x12 = low period started) rather than relying on break detection alone.
   - 0xFA expander frames are 3 bytes (sequence, type, address) — shorter than the
     5-byte Vista20P format.
@@ -343,7 +343,7 @@ class VistaSE : public ProtocolBase<VistaSE> {
       // vista_bus.h).
       //
       // Only reply if a message was actually dequeued: on a timeout,
-      // DeviceMsg's member initialisers would otherwise produce a
+      // DeviceMsg's member initializers would otherwise produce a
       // well-formed but meaningless zone-0 / no-fault frame.
       DeviceMsg exp_msg{};
       if (xQueueReceive(vistabus_.deviceMsgQueue, &exp_msg, pdMS_TO_TICKS(25)) == pdPASS) {

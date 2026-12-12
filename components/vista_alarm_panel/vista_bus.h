@@ -56,7 +56,7 @@ class VistaBus {
   VistaBus();
   ~VistaBus();
 
-  // Initialise the primary UART (uartnum/rxpin/txpin) and optionally a
+  // Initialize the primary UART (uartnum/rxpin/txpin) and optionally a
   // second monitor-only UART (extuartnum/monitorpin) for expansion-bus traffic.
   void begin(int uartnum, int rxpin, int txpin, int extuartnum = -1, int monitorpin = -1);
 
@@ -185,7 +185,7 @@ class VistaBus {
   // position -- 0x02 comes out as 0x81 with a parity error but no framing
   // error, which is exactly the corruption seen on the bus.
   // Resolved once by cache_baud_clock() and reused on every switch.  Skipping
-  // that lookup is the entire optimisation: the register writes were never the
+  // that lookup is the entire optimization: the register writes were never the
   // expensive part of uart_set_baudrate() -- esp_clk_tree_src_get_freq_hz() is.
   uint32_t baud_sclk_freq{0};
 

@@ -61,7 +61,7 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
     request_.pending = false;
   }
 
-  // Periodic panel clock synchronisation.
+  // Periodic panel clock synchronization.
   if (clock_.auto_sync && now > clock_.next_sync) {
     request_panel_time_(bus, in_program_mode);
     // Advance next sync by 6 hours regardless of whether the request

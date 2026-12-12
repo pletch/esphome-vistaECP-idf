@@ -86,10 +86,10 @@ namespace esphome::alarm_panel {
 // ---------------------------------------------------------------------------
 // Construction
 //
-// Collaborators that hold references (cmd_) must be initialised after the
+// Collaborators that hold references (cmd_) must be initialized after the
 // objects they reference (vistabus_, partitions_), which is guaranteed by
-// the member declaration order in the header.  C++ initialises members in
-// declaration order regardless of the order written in the initialiser list.
+// the member declaration order in the header.  C++ initializes members in
+// declaration order regardless of the order written in the initializer list.
 // ---------------------------------------------------------------------------
 
 VistaESPHome::VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int monitor_tx_pin, int uartnum2)
@@ -206,7 +206,7 @@ void VistaESPHome::setup() {
 
   last_connection_check_ = esp_timer_get_time();
   // Bus task is running and emulation modes are configured; service
-  // calls are now safe to honour.
+  // calls are now safe to honor.
   ready_ = true;
   ESP_LOGD(TAG, "Setup complete — free heap: %" PRIu32, esp_get_free_heap_size());
 }
@@ -219,7 +219,7 @@ void VistaESPHome::update() {
   // a continuously-asserted flag, and F7 status frames arrive only
   // every ~10 s — so the sensor would flap on and off with the message
   // rotation.  Leaving it uncalled keeps the flag latched until reboot,
-  // which is the pre-existing behaviour.  Needs a dedicated timeout
+  // which is the pre-existing behavior.  Needs a dedicated timeout
   // matched to the panel's message cadence, not the zone TTL.
 
   // Connection watchdog — log if no data has arrived in 30 seconds.
@@ -317,7 +317,7 @@ void VistaESPHome::stop() {
 // ---------------------------------------------------------------------------
 // Receive task
 //
-// Runs in a dedicated FreeRTOS task.  Initialises RF heartbeat timers once,
+// Runs in a dedicated FreeRTOS task.  Initializes RF heartbeat timers once,
 // then loops calling dispatcher_->dispatch_one() which blocks internally on
 // VistaBus::read_packet().  The AUI tick (clock sync + request timeout) and
 // RF heartbeat checks are driven each iteration around the receive loop.

@@ -11,7 +11,7 @@
 Vista20P protocol implementation (Vista 15P / 20P panel family).
 
 Derived from ProtocolBase<Vista20P> via CRTP, this class supplies the panel-specific
-behaviour for the modern ECP bus running at 4800 baud, even parity, 2 stop bits.
+behavior for the modern ECP bus running at 4800 baud, even parity, 2 stop bits.
 
 Key characteristics:
   - The panel signals an available keypad write window with a ~6 ms mark pulse on
@@ -185,7 +185,7 @@ class Vista20P : public ProtocolBase<Vista20P> {
   // Nothing is lost by waiting for the notification first.  The green-wire UART
   // buffers whatever arrives regardless, so the notification governs only *when*
   // this task drains, never *whether* it does.  A notification carrying no
-  // recognised header still falls through to a read, exactly as the SE path
+  // recognized header still falls through to a read, exactly as the SE path
   // does: the notification is a clock, not a filter.
   //
   // Costs one green byte per notification for traffic that matches no header
@@ -257,7 +257,7 @@ class Vista20P : public ProtocolBase<Vista20P> {
           // non-empty (see the deviceMsgQueue notes in vista_bus.h).
           //
           // Only reply if a message was actually dequeued: on a timeout,
-          // DeviceMsg's member initialisers would otherwise produce a
+          // DeviceMsg's member initializers would otherwise produce a
           // well-formed but meaningless zone-0 / no-fault frame.
           DeviceMsg exp_msg{};
           if (xQueueReceive(vistabus_.deviceMsgQueue, &exp_msg, pdMS_TO_TICKS(25)) == pdPASS) {

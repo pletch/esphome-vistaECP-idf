@@ -37,7 +37,7 @@ void VistaECP::gpio_isr_handler(void *args) {
 
 // Timer ISR — fires when the transmit-window timer expires.
 // Sends 0xFFFFFFFF as a sentinel to unblock a task waiting in xTaskNotifyWait(),
-// signalling that the time window has elapsed regardless of any GPIO edges.
+// signaling that the time window has elapsed regardless of any GPIO edges.
 void VistaECP::timer_isr_handler(void *task_handle) {
   TaskHandle_t th = (TaskHandle_t) task_handle;
   BaseType_t x_higher_priority_task_woken;
@@ -53,7 +53,7 @@ void VistaECP::timer_isr_handler(void *task_handle) {
 // Read up to 'len' bytes from the UART by waiting on the UART ISR event queue.
 // Each UART_DATA event yields exactly one byte.  UART_BREAK events (framing
 // errors on the ECP bus) are silently discarded; the ECP bus uses break
-// signalling for inter-frame gaps and they are not data.
+// signaling for inter-frame gaps and they are not data.
 // Returns the number of bytes actually read (may be less than 'len' on timeout).
 int VistaECP::uart_read_bytes_event(uart_port_t uart_num, uint8_t *rxbuf, int len, int timeout, QueueHandle_t queue) {
   uart_event_t event;
@@ -395,9 +395,9 @@ void VistaECP::dispatch_f2() {
   int rx_bytes =
       this->uart_read_bytes_event(vistabus_.uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue);
   if (rx_bytes != 1)
-    return;  // Length byte never arrived, so data[0] is still uninitialised.
+    return;  // Length byte never arrived, so data[0] is still uninitialized.
              // Using it as the body length would make the next read consume an
-             // arbitrary number of bytes and desynchronise the following frame.
+             // arbitrary number of bytes and desynchronize the following frame.
              // Same shape as dispatch_f9(): no length, no packet.
   received_packet.payload[1] = data[0];
 
@@ -420,7 +420,7 @@ void VistaECP::dispatch_f2() {
 // immediately following 0xF6 is the addressed keypad's bus address.
 //
 // If a monitor task is running, the (header, address) pair is forwarded to it
-// so it can synchronise reading the same exchange from the expansion bus.
+// so it can synchronize reading the same exchange from the expansion bus.
 //
 // If our address matches and req_to_send is set:
 //   1. Transmit the pending payload via keypad_write().
@@ -843,7 +843,7 @@ void VistaECP::quick_decode_fb_(const char *cbuf) {
     // Matches the expander F1 paths in the protocol headers.
     constexpr uint32_t k_f1_grant_queue_wait_ms = 25;
     // Only reply if a message was actually dequeued: on a timeout, DeviceMsg's
-    // member initialisers would otherwise produce a well-formed but
+    // member initializers would otherwise produce a well-formed but
     // meaningless serial-0 / no-fault frame to the panel.
     DeviceMsg rf_msg{};
     if (xQueueReceive(vistabus_.deviceMsgQueue, &rf_msg, pdMS_TO_TICKS(k_f1_grant_queue_wait_ms)) == pdPASS) {

@@ -179,7 +179,7 @@ inline constexpr int64_t K_RF_HEARTBEAT_PERIOD_JITTER_MINUTES = 20;   // added r
 // ===========================================================================
 // Runtime tunables
 // ---------------------------------------------------------------------------
-// Behavioural parameters consolidated here so they can be reviewed and adjusted
+// Behavioral parameters consolidated here so they can be reviewed and adjusted
 // in one place.  Hardware register definitions and protocol bit layouts remain
 // in their domain headers (cc1101.h, honeywell_345.h, etc.).
 // ===========================================================================

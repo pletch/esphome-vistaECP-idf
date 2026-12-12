@@ -28,7 +28,7 @@ from esphome.const import (
 from esphome.core import CORE, ID
 
 # Declare dependency on the OTA component so that ESPHome ensures it is
-# initialised before this component and get_global_ota_callback() is valid.
+# initialized before this component and get_global_ota_callback() is valid.
 # request_ota_state_listeners() enables USE_OTA_STATE_LISTENER so that
 # OTAGlobalStateListener and get_global_ota_callback() are compiled in.
 DEPENDENCIES = ["ota"]
@@ -240,7 +240,7 @@ async def to_code(config):
     # seconds into every boot -- masks every interrupt handler that lives in
     # flash.  With the UART ISR among them, no UART_DATA events are posted for
     # the duration, the in-progress frame read times out, and the bytes surface
-    # afterwards as a desynchronised stream.
+    # afterwards as a desynchronized stream.
     #
     # This is not optional: init_uart() passes ESP_INTR_FLAG_IRAM to
     # uart_driver_install(), which rejects the call unless this is set.  The two
