@@ -237,15 +237,17 @@ class ZoneManager {
   // Refresh — called by PartitionManager::process_status_flags()
   // -------------------------------------------------------------------
 
-  // Reconcile all zone states against the current partition light flags,
-  // apply TTL-based expiry to stale open/check states, publish per-zone
-  // sensors, and update the combined zone-status sensor if its string
-  // has changed.
+  // Reconcile the zones of one partition against that partition's light
+  // flags, apply TTL-based expiry to stale open/check states of every zone,
+  // publish per-zone sensors, and update the combined zone-status sensor if
+  // its string has changed.
   //
-  // partition_lights — the LightStates decoded from the current F7 packet
-  //                    for the zone's owning partition.
+  // partition        — the partition the lights belong to.  Only its zones
+  //                    are reconciled against them: another partition's
+  //                    Ready, bypass or alarm light says nothing about them.
+  // partition_lights — the LightStates decoded from the current F7 packet.
   // ttl              — stale-state expiry in microseconds (from VistaESPHome).
-  void refresh(const LightStates &partition_lights, int64_t ttl);
+  void refresh(uint8_t partition, const LightStates &partition_lights, int64_t ttl);
 
   // -------------------------------------------------------------------
   // RF heartbeat emulation
@@ -352,6 +354,7 @@ class ZoneManager {
   // Publish the combined zone-status string if it differs from the last
   // one sent.  Caller must hold zone_mutex_.
   void publish_zone_status_if_changed_();
+  void reconcile_with_lights_(Zone &z, const LightStates &partition_lights);
 
   // Apply the low-battery bit of an RF heartbeat to the sensor's zone,
   // leaving open state alone.  Takes zone_mutex_ itself.

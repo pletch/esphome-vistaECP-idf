@@ -201,7 +201,7 @@ void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneMa
     if (!cur.alarm)
       continue;
     cur.alarm = false;
-    zones.refresh(cur, ttl);
+    zones.refresh(part.partition, cur, ttl);
     publish_light_states_(kpi, cur, ps.previous_light_states, ps.published_armed_states, false, false);
     ps.previous_light_states = cur;
   }
@@ -404,7 +404,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   const SysState sys = decode_system_state_(flags, current);
 
   // Refresh zone sensors (clears stale open/bypass/alarm states)
-  zones.refresh(current, ttl);
+  zones.refresh(part.partition, current, ttl);
 
   // --- Battery / low-battery time tracking ---
   if (flags.low_battery && (flags.system_flag || flags.check)) {

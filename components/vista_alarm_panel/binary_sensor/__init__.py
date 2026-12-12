@@ -7,6 +7,7 @@
 # Licensed under the GNU Lesser General Public License v2.1.
 # See COPYING.LESSER in the project root for details.
 
+import logging
 from pathlib import Path
 import re
 
@@ -16,6 +17,8 @@ import esphome.config_validation as cv
 import esphome.final_validate as fv
 
 from .. import AlarmComponent, alarm_panel_ns
+
+_LOGGER = logging.getLogger(__name__)
 
 DEPENDENCIES = ["vista_alarm_panel"]
 VistaBinarySensor = alarm_panel_ns.class_(
@@ -141,8 +144,21 @@ def _final_validate(config):
         return config
 
     # Partition status indicators come only from that partition's keypad
-    # traffic.  (Zones are not checked: a direct-RF zone updates without it.)
+    # traffic.  A zone is only warned about: a direct-RF zone updates without
+    # it, but its bypass and alarm flags are cleared by its partition's lights.
     partition = config.get(CONF_PARTITION)
+    if (
+        CONF_ZONE in config
+        and partition is not None
+        and hub.get(f"keypad_addr_{partition}", 0) == 0
+    ):
+        _LOGGER.warning(
+            "Zone %d is on partition %d, which has no keypad (keypad_addr_%d); "
+            "its state will not be reconciled against that partition's lights.",
+            config[CONF_ZONE],
+            partition,
+            partition,
+        )
     if (
         CONF_STATUS_SENSOR in config
         and partition is not None

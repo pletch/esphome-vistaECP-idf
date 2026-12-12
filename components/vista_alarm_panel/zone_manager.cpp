@@ -761,7 +761,7 @@ void ZoneManager::send_emulated_fault(uint8_t zone_number, bool fault, VistaBus 
 // publishes the combined zone-status string if it has changed.
 // ---------------------------------------------------------------------------
 
-void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
+void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights, int64_t ttl) {
   ZoneMutexGuard guard(zone_mutex_);
   const int64_t now = esp_timer_get_time();
 
@@ -777,30 +777,9 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
       continue;
 
     // --- State reconciliation against panel light flags ---
-
-    // If the panel reports ready, an open (non-bypassed) zone that F7 put
-    // there is stale.  Not one with a live source of its own -- a direct
-    // path (CC1101 or emulated), or the panel's pushed fault map -- which
-    // reports its own restore: Ready says nothing about 24-hour zones, and
-    // the panel stayed Ready through a fire alarm, so this cleared an
-    // emulated smoke zone 5 s into the fire while it was still faulted.
-    const bool live_source = z.last_direct_time != 0 || faults_pushed_;
-    if (!live_source && !z.bypass && z.open && partition_lights.ready) {
-      ESP_LOGE(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
-      z.open = false;
-      z.check = false;
-      z.alarm = false;
-    }
-
-    // If the bypass light is off, clear any lingering bypass flag.
-    if (z.bypass && !partition_lights.bypass)
-      z.bypass = false;
-
-    // If the alarm and fire lights are both off, clear any lingering alarm
-    // flag.  The fire light counts because a fire alarm ("FIRE nn") also
-    // sets the zone's alarm flag.
-    if (z.alarm && !partition_lights.alarm && !partition_lights.fire)
-      z.alarm = false;
+    // Only for this partition's zones; the TTL expiry below applies to all.
+    if (z.partition == partition)
+      reconcile_with_lights_(z, partition_lights);
 
     // Panel-reported low battery lapses once the display stops naming the
     // zone.  Longer than the zone TTL: a trouble shares the keypad rotation
@@ -834,6 +813,34 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
   }
 
   publish_zone_status_if_changed_();
+}
+
+// Clear zone flags that the owning partition's lights show to be stale.
+// Caller holds zone_mutex_.
+void ZoneManager::reconcile_with_lights_(Zone &z, const LightStates &partition_lights) {
+  // If the panel reports ready, an open (non-bypassed) zone that F7 put
+  // there is stale.  Not one with a live source of its own -- a direct
+  // path (CC1101 or emulated), or the panel's pushed fault map -- which
+  // reports its own restore: Ready says nothing about 24-hour zones, and
+  // the panel stayed Ready through a fire alarm, so this cleared an
+  // emulated smoke zone 5 s into the fire while it was still faulted.
+  const bool live_source = z.last_direct_time != 0 || faults_pushed_;
+  if (!live_source && !z.bypass && z.open && partition_lights.ready) {
+    ESP_LOGE(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
+    z.open = false;
+    z.check = false;
+    z.alarm = false;
+  }
+
+  // If the bypass light is off, clear any lingering bypass flag.
+  if (z.bypass && !partition_lights.bypass)
+    z.bypass = false;
+
+  // If the alarm and fire lights are both off, clear any lingering alarm
+  // flag.  The fire light counts because a fire alarm ("FIRE nn") also
+  // sets the zone's alarm flag.
+  if (z.alarm && !partition_lights.alarm && !partition_lights.fire)
+    z.alarm = false;
 }
 
 // ---------------------------------------------------------------------------
