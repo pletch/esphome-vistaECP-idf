@@ -131,7 +131,7 @@ void PacketDispatcher::dispatch_one() {
   }
   // Green-wire packets (type 1) come from expansion devices and RF receivers.
   else if (type == 1) {
-    if (src == 0xFA && size == K_FA_LEGACY_MESSAGE_LENGTH) {
+    if (src == 0xFA && size == K_FA_EXT_ZONE_MESSAGE_LENGTH) {
       // Wired expansion module zone packet.
       if (cfg_.zones != nullptr)
         cfg_.zones->on_expander_zone_packet(payload, size);

@@ -426,7 +426,7 @@ void ZoneManager::set_faults_pushed(bool on) {
 // ---------------------------------------------------------------------------
 
 void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
-  if (size != 4)
+  if (size != K_FA_EXT_ZONE_MESSAGE_LENGTH)
     return;
 
   ZoneMutexGuard guard(zone_mutex_);

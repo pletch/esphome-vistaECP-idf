@@ -37,6 +37,10 @@ inline constexpr uint8_t K_F9_EXT_MESSAGE_LENGTH = 8;
 inline constexpr uint8_t K_RF_ZONE_MESSAGE_LENGTH = 7;
 inline constexpr uint8_t K_FA_MESSAGE_LENGTH = 6;
 inline constexpr uint8_t K_FA_LEGACY_MESSAGE_LENGTH = 5;
+// Physical expander zone report as dispatch_ext_fa() forwards it from the
+// monitor UART: address byte plus 3 body bytes (checksum not read).  Not the
+// same thing as K_FA_LEGACY_MESSAGE_LENGTH, the SE main-bus FA frame length.
+inline constexpr uint8_t K_FA_EXT_ZONE_MESSAGE_LENGTH = 4;
 inline constexpr uint8_t K_FB_MESSAGE_LENGTH = 5;
 
 inline constexpr uint8_t K_RX_BUF_SIZE = 128;
