@@ -388,9 +388,10 @@ void PacketDispatcher::handle_f8_status_(const char *payload, int size) {
   //           (a flood went 03 -> 02 -> 00, disarmed and armed alike)
   //   byte 2: 02 for partition 1, 01 for the others; byte 3: 00
   // Each arming change came ~1.1 s before the keypad showed it.  Only the
-  // clear is acted on -- it ends the alarm hold early -- so the arming bits
-  // are masked off, and any bit not yet identified (night, instant) counts
-  // as not clear: the hold then ends by the keypad rotation or the TTL.
+  // alarm state is used: a report of none ends the alarm hold at once (see
+  // PartitionManager::on_partition_status()).  The arming bits are masked
+  // off, and any bit not yet identified (night, instant) counts as an
+  // alarm, so the hold then ends by the keypad rotation or the TTL.
   constexpr int k_status_short_size = 21;   // F8, addr, len 12, 18-byte body
   constexpr int k_status_long_size = 31;    // F8, addr, len 1C, 28-byte body
   constexpr uint8_t k_arming_bits0 = 0x80;  // armed stay
@@ -398,13 +399,12 @@ void PacketDispatcher::handle_f8_status_(const char *payload, int size) {
   const uint8_t len = static_cast<uint8_t>(payload[2]);
   if (((size == k_status_short_size && len == 0x12) || (size == k_status_long_size && len == 0x1C)) &&
       static_cast<uint8_t>(payload[3]) == 0x5A && payload[4] == 0x03) {
-    if (cfg_.partitions != nullptr) {
+    if (cfg_.partitions != nullptr && cfg_.zones != nullptr) {
       for (uint8_t p = 1; p <= 3; p++) {
         const int g = 5 + 4 * (p - 1);
         const uint8_t b0 = static_cast<uint8_t>(payload[g]) & ~k_arming_bits0;
         const uint8_t b1 = static_cast<uint8_t>(payload[g + 1]) & ~k_arming_bits1;
-        if (b0 == 0 && b1 == 0)
-          cfg_.partitions->on_alarm_view_clear(p);
+        cfg_.partitions->on_partition_status(p, b0 != 0 || b1 != 0, *cfg_.zones, cfg_.ttl);
       }
     }
     return;

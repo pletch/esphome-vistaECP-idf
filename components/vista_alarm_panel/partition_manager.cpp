@@ -173,10 +173,37 @@ bool PartitionManager::is_armed(int partition_id) const {
 // legacy SE equivalent). Returns the kpi of the updated partition, or -1.
 // ---------------------------------------------------------------------------
 
-void PartitionManager::on_alarm_view_clear(uint8_t partition) {
-  for (auto &p : partitions_) {
-    if (p.partition == partition && p.partition_state.last_alarm_frame_time != 0)
-      p.partition_state.alarm_view_clear = true;
+void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneManager &zones, int64_t ttl) {
+  for (size_t kpi = 0; kpi < partitions_.size(); kpi++) {
+    Partition &part = partitions_[kpi];
+    if (part.partition != partition)
+      continue;
+    PartitionState &ps = part.partition_state;
+    const int64_t now = esp_timer_get_time();
+    if (alarm) {
+      ps.f8_clear_time = 0;
+      continue;
+    }
+    if (ps.f8_clear_time == 0)
+      ps.f8_clear_time = now;
+    if (ps.last_alarm_frame_time == 0)
+      continue;  // no hold to end
+
+    // The panel has reset the alarm.  Ending the hold here rather than at
+    // the next keypad frame saved up to a rotation step: 4.5 s in the
+    // burglary test.  Republish from the last keypad frame's lights with
+    // the alarm off; refresh() then clears the zones' alarm flags.
+    ESP_LOGI(TAG, "Partition %d: alarm cleared (panel partition status reports no alarm).", part.partition);
+    ps.last_alarm_frame_time = 0;
+    ps.quiet_prompt_count = 0;
+    ps.quiet_last = -1;
+    LightStates cur = ps.previous_light_states;
+    if (!cur.alarm)
+      continue;
+    cur.alarm = false;
+    zones.refresh(cur, ttl);
+    publish_light_states_(kpi, cur, ps.previous_light_states, ps.published_armed_states, false, false);
+    ps.previous_light_states = cur;
   }
 }
 
@@ -312,22 +339,24 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // -- and the zone's AL flag, which refresh() clears with the light --
   // flipped with every frame.  So an alarm frame starts a hold, which ends
   // on the first of:
-  //   - the F8 partition status frame reporting no alarm (RIS panels;
-  //     2.5 s after the last "FIRE 16" in testing);
+  //   - the F8 partition status frame reporting no alarm (RIS panels),
+  //     which ends it at once -- see on_partition_status();
   //   - the keypad display going round without the alarm (see below);
   //   - the TTL since the last alarm frame, which upstream (Dilbert66) uses
   //     on its own (30 s).
   PartitionState &ps = part.partition_state;
-  if (current.alarm) {
+  if (current.alarm && ps.last_alarm_frame_time == 0 && ps.f8_clear_time != 0 &&
+      now - ps.f8_clear_time < K_F8_CLEAR_GUARD_US) {
+    // The F8 frame has just reported the partition clear; this keypad
+    // frame lags it.  A new alarm would have reached F8 first.
+    current.alarm = false;
+  } else if (current.alarm) {
     ps.last_alarm_frame_time = now;
     ps.quiet_prompt_count = 0;
     ps.quiet_last = -1;
-    ps.alarm_view_clear = false;  // the keypad says otherwise
   } else if (ps.last_alarm_frame_time != 0) {
     const char *reason = nullptr;
-    if (ps.alarm_view_clear) {
-      reason = "panel partition status reports no alarm";
-    } else if (now - ps.last_alarm_frame_time >= ttl) {
+    if (now - ps.last_alarm_frame_time >= ttl) {
       reason = "TTL";
     } else {
       // The display has gone round without the alarm message when either
@@ -368,7 +397,6 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
       ps.last_alarm_frame_time = 0;
       ps.quiet_prompt_count = 0;
       ps.quiet_last = -1;
-      ps.alarm_view_clear = false;
     } else {
       current.alarm = true;
     }

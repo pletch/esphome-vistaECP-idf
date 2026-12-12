@@ -112,10 +112,11 @@ class PartitionManager {
   // sensor against the panel's rotating low-battery system message.
   void tick_battery_decay(int64_t ttl);
 
-  // The panel's F8 partition status frame reports this partition's alarm
-  // as fully clear.  Ends the alarm hold at the next keypad frame -- see
-  // process_status_flags().
-  void on_alarm_view_clear(uint8_t partition);
+  // The panel's F8 partition status frame for this partition: whether it
+  // reports an alarm (sounding or in memory).  A report of none ends an
+  // alarm hold at once, publishing the Alarm sensor and clearing zone alarm
+  // flags without waiting for a keypad frame -- see process_status_flags().
+  void on_partition_status(uint8_t partition, bool alarm, ZoneManager &zones, int64_t ttl);
 
   // -------------------------------------------------------------------
   // Read accessors used by CommandWriter and VistaESPHome

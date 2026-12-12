@@ -167,9 +167,10 @@ struct PartitionState {
   int quiet_last{-1};
   int quiet_run_frames{0};
   int64_t quiet_run_start{0};
-  // Set when the panel's F8 partition status frame reports no alarm here;
-  // taken up by the next keypad frame.
-  bool alarm_view_clear{false};
+  // When the panel's F8 partition status frame began reporting no alarm
+  // here; 0 while it reports one (or before any frame).  Guards the hold
+  // against a keypad frame that lags the clear -- see process_status_flags().
+  int64_t f8_clear_time{0};
 };
 
 struct Partition {

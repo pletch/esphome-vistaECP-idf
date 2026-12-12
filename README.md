@@ -217,11 +217,11 @@ RF sensors heard by the CC1101 receiver or a monitored RF receiver are also publ
 
 While an alarm is in memory the keypad rotates its alarm message with others (for example `FIRE 16` / `LOBAT 13`), so the alarm flag in the display frames turns on and off every few seconds. The component holds the partition's `alarm` sensor (and the zone's `A` status) on from the first alarm frame until the first of:
 
-- the RIS partition status record reports no alarm on the partition (when F8 is present);
+- the RIS partition status record reports no alarm on the partition (when F8 is present) — acted on as soon as the record arrives, without waiting for the next display frame;
 - the display goes round without the alarm message — a message comes back after a different one was shown in between, or a single message fills three frames in a row over at least 8 seconds;
 - `ttl` seconds pass with no alarm frame.
 
-In testing on a VISTA-20P this cleared the alarm 7–9 seconds after the panel reset it, against 30 seconds with the TTL alone.
+In testing on a VISTA-20P, flood, fire and burglary alarms cleared within half a second of the panel resetting them where F8 is present, and 7–15 seconds after the last alarm message from the display alone, against 30 seconds with the TTL alone.
 
 ---
 

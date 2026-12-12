@@ -287,6 +287,13 @@ inline constexpr int64_t K_PANEL_LOWBAT_HOLD_US = 120'000'000LL;
 // stretched one rotation step to 5.7 s with two frames.  Steady displays
 // repeat every ~4-10 s.
 inline constexpr int K_ALARM_STEADY_MIN_FRAMES = 3;
+
+// After the F8 partition status frame ends an alarm hold, a keypad frame
+// still carrying the alarm flag within this long is taken as lagging, not
+// as a new alarm.  The keypad followed F8 arming changes by ~1.1 s; no
+// alarm frame followed an F8 clear within 15 s in four alarm tests.  A new
+// alarm reaches F8 first, which lifts the guard.
+inline constexpr int64_t K_F8_CLEAR_GUARD_US = 5'000'000LL;
 inline constexpr int64_t K_ALARM_STEADY_MIN_US = 8'000'000LL;
 
 // Minimum spacing between AUI zone-fault queries.
