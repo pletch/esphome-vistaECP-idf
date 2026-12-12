@@ -10,7 +10,12 @@
 import logging
 
 import esphome.codegen as cg
-from esphome.components import esp32, sensor as sensor_mod, text_sensor as ts_mod
+from esphome.components import (
+    esp32,
+    sensor as sensor_mod,
+    text_sensor as ts_mod,
+    time as time_,
+)
 from esphome.components.ota import request_ota_state_listeners
 import esphome.config_validation as cv
 from esphome.const import (
@@ -23,9 +28,11 @@ from esphome.const import (
     CONF_ID,
     CONF_NAME,
     CONF_STATE_CLASS,
+    CONF_TIME_ID,
     CONF_UNIT_OF_MEASUREMENT,
 )
 from esphome.core import CORE, ID
+import esphome.final_validate as fv
 
 # Declare dependency on the OTA component so that ESPHome ensures it is
 # initialized before this component and get_global_ota_callback() is valid.
@@ -33,8 +40,10 @@ from esphome.core import CORE, ID
 # OTAGlobalStateListener and get_global_ota_callback() are compiled in.
 DEPENDENCIES = ["ota"]
 
-# The CC1101 health sensors are created without any YAML.
-AUTO_LOAD = ["sensor"]
+# The CC1101 health sensors are created without any YAML.  The time
+# component is loaded for its RealTimeClock class, so the panel builds
+# whether or not a time: platform is configured.
+AUTO_LOAD = ["sensor", "time"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -248,6 +257,9 @@ CONFIG_SCHEMA = cv.All(
                 min=-95, max=-65
             ),
             cv.Optional(CONF_RF_HEARTBEAT_EXTERNAL, default=False): cv.boolean,
+            # The clock for AUI panel time sync.  Optional: with exactly one
+            # time: component configured, that one is used.
+            cv.Optional(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -259,6 +271,47 @@ CONFIG_SCHEMA = cv.All(
     validate_clocksync,
     validate_cc1101,
 )
+
+
+def _configured_time_ids(full_config):
+    return [entry[CONF_ID] for entry in full_config.get("time", []) if CONF_ID in entry]
+
+
+def _final_validate(config):
+    # Clock sync needs a time source.  Name one with time_id, or configure
+    # exactly one time: component for it to be picked up automatically.
+    if not config.get(CONF_AUTOCLOCKSYNC) or CONF_TIME_ID in config:
+        return config
+    times = _configured_time_ids(fv.full_config.get())
+    if not times:
+        raise cv.Invalid(
+            "aui_auto_clock_sync: true needs a time source. Add a time: component "
+            "(for example platform: homeassistant)."
+        )
+    if len(times) > 1:
+        raise cv.Invalid(
+            "aui_auto_clock_sync: true and more than one time: component is "
+            "configured. Set time_id: to the one the panel clock should follow."
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
+async def _time_source(config):
+    """The configured time_id, or the only time: component, or None."""
+    if CONF_TIME_ID in config:
+        return await cg.get_variable(config[CONF_TIME_ID])
+    times = _configured_time_ids(CORE.config)
+    if len(times) == 1:
+        return await cg.get_variable(times[0])
+    if times and config[CONF_AUIADDR] != 0:
+        _LOGGER.warning(
+            "More than one time: component and no time_id set; the "
+            "set_panel_time service will have no time source."
+        )
+    return None
 
 
 async def to_code(config):
@@ -360,6 +413,9 @@ async def to_code(config):
         cg.add(var.set_auiaddr(config[CONF_AUIADDR]))
     if CONF_AUTOCLOCKSYNC in config:
         cg.add(var.set_clocksync(config[CONF_AUTOCLOCKSYNC]))
+    rtc = await _time_source(config)
+    if rtc is not None:
+        cg.add(var.set_time(rtc))
     if config[CONF_RF_HEARTBEAT_EXTERNAL]:
         cg.add(var.set_rf_heartbeat_external(True))
         _LOGGER.info(

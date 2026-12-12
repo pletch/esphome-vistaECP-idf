@@ -71,7 +71,7 @@ namespace esphome::alarm_panel {
 //                   so construction can be deferred until all collaborators
 //                   are fully configured)
 // -----------------------------------------------------------------------
-class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
+class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
  public:
   // -------------------------------------------------------------------
   // Construction
@@ -88,6 +88,9 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   void set_quick_arm(bool qa) { cmd_.set_quick_arm(qa); }
   void set_auiaddr(uint8_t addr) { aui_.set_device_address(addr); }
   void set_clocksync(bool cs) { aui_.set_auto_sync(cs); }
+  // The time source for AUI panel clock sync and the set_panel_time service.
+  // Optional: without one those log a warning and do nothing.
+  void set_time(time::RealTimeClock *rtc) { rtc_ = rtc; }
   void set_lrr_supervisor(bool ls) { lrr_supervisor_ = ls; }
   void set_default_partition(uint8_t dp) { default_partition_ = dp; }
   void set_ttl(uint32_t t) { ttl_ = static_cast<int64_t>(t) * 1000 * 1000; }
@@ -421,6 +424,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   VistaEcpTextSensor *rf_sensor_{nullptr};
   text_sensor::TextSensor *chksum_fail_sensor_{nullptr};
   uint32_t chksum_last_reported_{0};
+  time::RealTimeClock *rtc_{nullptr};  // see set_time()
 
   // -------------------------------------------------------------------
   // Configuration state set before setup()

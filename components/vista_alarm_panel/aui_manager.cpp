@@ -355,8 +355,12 @@ void AUIManager::request_panel_time_(VistaBus &bus, bool in_program_mode) {
 }
 
 void AUIManager::set_panel_time_(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc) {
-  if (in_program_mode || device_.address == 0 || rtc == nullptr)
+  if (in_program_mode || device_.address == 0)
     return;
+  if (rtc == nullptr) {
+    ESP_LOGW(TAG, "No time source configured (time_id); cannot set panel time.");
+    return;
+  }
 
   const ESPTime t = rtc->now();
   if (!t.is_valid()) {

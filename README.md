@@ -265,6 +265,7 @@ vista_alarm_panel:
 | `default_partition` | Optional | int | 1 | Main partition number. |
 | `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Panels that send the RIS status table (F8) report zones more directly still; see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined). Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
 | `aui_auto_clock_sync` | Optional | boolean | false | Automatically sync panel clock from ESPHome time. Requires `aui_addr` to be set. Initial sync occurs 2 minutes after boot, then every 6 hours. |
+| `time_id` | Optional | ID | — | The `time:` component the panel clock follows, for `aui_auto_clock_sync` and the `set_panel_time` service. Not needed when exactly one `time:` component is configured; it is used automatically. Clock sync requires a time source: with none, or with several and no `time_id`, config validation rejects it. |
 | `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. GPIO 0–48; set to -1 or omit to disable. |
 | `uart_2` | Optional | int | -1 | Hardware UART number (0–2) for monitor pin. Must differ from `uart_1`. Disabled if `monitor_pin` is -1. |
 | `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). Valid range: 1–3600. |
@@ -295,6 +296,7 @@ vista_alarm_panel:
 - an emulated hardwired zone outside 9–48 (10–17 with `legacy_protocol`), or one whose expander address is the same as `rf_receiver_addr`;
 - an emulated RF zone without `rf_receiver_emulation: true`;
 - a partition status indicator for a partition with no keypad.
+- `aui_auto_clock_sync: true` with no `time:` component, or with several and no `time_id`.
 
 A zone on a partition with no keypad is accepted with a warning, since a directly received RF zone still updates without one.
 

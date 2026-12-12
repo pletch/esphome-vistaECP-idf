@@ -193,7 +193,7 @@ void VistaESPHome::setup() {
   cfg.cmd = &cmd_;
   cfg.lrr_sensor = lrr_sensor_;
   cfg.rf_sensor = rf_sensor_;
-  cfg.rtc = this;  // VistaESPHome IS-A RealTimeClock
+  cfg.rtc = rtc_;  // may be nullptr: no time source configured
   cfg.ttl = ttl_;
 
   dispatcher_ = new PacketDispatcher(vistabus_, cfg);
@@ -290,8 +290,8 @@ void VistaESPHome::dump_config() {
     ESP_LOGCONFIG(TAG, "  RF receiver emulation: disabled");
   }
   if (aui_.device_address() != 0) {
-    ESP_LOGCONFIG(TAG, "  AUI address: %d  Auto clock sync: %s", aui_.device_address(),
-                  aui_.auto_sync() ? "yes" : "no");
+    ESP_LOGCONFIG(TAG, "  AUI address: %d  Auto clock sync: %s  Time source: %s", aui_.device_address(),
+                  aui_.auto_sync() ? "yes" : "no", rtc_ != nullptr ? "configured" : "none");
   } else {
     ESP_LOGCONFIG(TAG, "  AUI: disabled");
   }
@@ -369,7 +369,7 @@ void VistaESPHome::process_receive_queue_(void * /*args*/) {
 
     // AUI tick: expire timed-out zone-fault requests and trigger
     // periodic clock sync.
-    aui_.tick(vistabus_, partitions_.in_program_mode(), this);
+    aui_.tick(vistabus_, partitions_.in_program_mode(), rtc_);
 
     // Block on the receive queue and dispatch one packet.
     if (dispatcher_ != nullptr)
