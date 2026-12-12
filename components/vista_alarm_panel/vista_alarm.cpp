@@ -124,6 +124,11 @@ void VistaESPHome::setup() {
   register_service(&VistaESPHome::svc_set_zone_fault_, "set_zone_fault", {"zone", "fault"});
   register_service(&VistaESPHome::svc_set_rf_zone_heartbeat_, "set_rf_zone_heartbeat", {"zone", "fault"});
 
+  // With no AUI address F7 is the only zone-fault source until the panel
+  // is seen pushing zone status (which turns this back off).  See
+  // ZoneManager::set_alarm_counts_as_open().
+  zones_.set_alarm_counts_as_open(aui_.device_address() == 0);
+
   // --- Publish initial sensor states ---
   partitions_.publish_initial_states();
   zones_.publish_initial_states();

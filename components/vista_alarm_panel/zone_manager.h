@@ -283,6 +283,17 @@ class ZoneManager {
 
   void publish_initial_states();
 
+  // F7-only fallback.  When F7 is the only fault source -- no AUI address,
+  // and no pushed zone status (F8 record 03) seen -- a zone in alarm also
+  // reads as triggered on its binary sensor.  Without it a 24-hour zone
+  // such as a flood sensor never shows on: it goes straight to
+  // "ALARM nn", and F7 reports a zone open only from "FAULT nn".  The
+  // binary sensor then stays on until the panel's alarm light goes out
+  // (refresh() clears the alarm flag), not when the sensor restores --
+  // the price of having no physical fault source, and the safe direction
+  // for flood and fire.  Takes zone_mutex_.
+  void set_alarm_counts_as_open(bool on);
+
   // True if any registered zone is a physical RF sensor (rfserial != 0
   // and not emulated).  Used to decide whether the CC1101 packet-absence
   // watchdog should be active — pointless if no physical sensors exist.
@@ -354,6 +365,9 @@ class ZoneManager {
   // (Home Assistant automation) drives heartbeat timing via
   // send_rf_heartbeat().  Defaults to false (internal timer mode).
   bool external_heartbeat_mode_{false};
+
+  // See set_alarm_counts_as_open().
+  bool alarm_counts_as_open_{false};
 
   // Mutex serialising access to zones_ between rf_direct_task and
   // processReceiveQueue.  Created in the constructor; must be taken

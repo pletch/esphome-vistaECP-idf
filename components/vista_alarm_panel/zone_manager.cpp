@@ -115,7 +115,21 @@ void ZoneManager::publish_zone_(Zone *zt) {
   }
 
   if (zt->binary_sensor != nullptr)
-    zt->binary_sensor->process(zt->open || zt->check);
+    zt->binary_sensor->process(zt->open || zt->check || (zt->alarm && alarm_counts_as_open_));
+}
+
+void ZoneManager::set_alarm_counts_as_open(bool on) {
+  ZoneMutexGuard guard(zone_mutex_);
+  if (alarm_counts_as_open_ == on)
+    return;
+  alarm_counts_as_open_ = on;
+  ESP_LOGI(TAG, "Zone alarm %s the zone binary sensor (F7-only fallback %s).", on ? "sets" : "no longer sets",
+           on ? "on" : "off");
+  // Republish anything the change affects; the rest is unchanged.
+  for (auto &z : zones_) {
+    if (z.active && z.alarm)
+      publish_zone_(&z);
+  }
 }
 
 // Caller must hold zone_mutex_.
@@ -723,8 +737,10 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
     if (z.bypass && !partition_lights.bypass)
       z.bypass = false;
 
-    // If the alarm light is off, clear any lingering alarm flag.
-    if (z.alarm && !partition_lights.alarm)
+    // If the alarm and fire lights are both off, clear any lingering alarm
+    // flag.  The fire light counts because a fire alarm ("FIRE nn") also
+    // sets the zone's alarm flag.
+    if (z.alarm && !partition_lights.alarm && !partition_lights.fire)
       z.alarm = false;
 
     // --- TTL-based expiry ---

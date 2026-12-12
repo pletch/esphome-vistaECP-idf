@@ -224,7 +224,19 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // which takes zone_mutex_ internally.  Writing through a raw Zone*
   // returned by get_zone() would leave half of these updates outside
   // the lock that serialises zones_ against rf_direct_task.
-  const uint8_t zone_no = static_cast<uint8_t>(flags.zone);
+  //
+  // A number with no zone slot (above 255, e.g. an 800-series device
+  // number on a commercial panel) becomes 0, which matches no registered
+  // zone, so the updates below leave every zone alone.  A plain cast
+  // would have wrapped 970 onto zone 202.
+  const uint8_t zone_no = (flags.zone >= 1 && flags.zone <= 255) ? static_cast<uint8_t>(flags.zone) : 0;
+
+  // "FIRE nn": byte 7 bit 0x20 marks the displayed zone as a fire zone in
+  // alarm (upstream's fireZone).  It is handled as an alarm on that zone,
+  // and, like "ALARM nn", kept out of the fault and bypass branches below:
+  // the display repeats until the fire alarm is silenced, so reading it
+  // as a fault would hold the zone open long after the detector cleared.
+  const bool zone_fire = flags.fire_zone && !flags.system_flag;
 
   // Check status
   if (flags.check) {
@@ -237,9 +249,22 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     zones.touch_zone_time(zone_no);
   }
 
+  // Alarm status.  "ALARM 08 FLOOD" names the zone in alarm, but nothing
+  // used to record it: set_zone_alarm() had no caller, so the panel's
+  // Alarm sensor went on and the zone itself showed nothing.  This marks
+  // the zone (text sensor prefix "A"); refresh() clears it when the
+  // alarm light goes off.  The binary sensor is deliberately left to the
+  // fault sources -- the display holds "ALARM 08" until the alarm is
+  // reset, long after the zone itself may have restored.
+  if ((flags.alarm || zone_fire) && !flags.check && !flags.program_mode) {
+    zones.set_zone_alarm(zone_no, true);
+    zones.assign_partition(zone_no, part.partition);
+  }
+
   // Fault status (only when no complicating flags are active)
   const bool armed = flags.instant || flags.armed_away || flags.armed_stay || flags.night;
-  if (!flags.system_flag && !flags.check && !flags.bypass && !flags.alarm && !flags.program_mode && !armed) {
+  if (!flags.system_flag && !flags.check && !flags.bypass && !flags.alarm && !zone_fire && !flags.program_mode &&
+      !armed) {
     zones.set_zone_open(zone_no, true);
     // Refresh the TTL timestamp every cycle the zone is still
     // reported faulted — not just on the initial transition.
@@ -247,7 +272,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   }
 
   // Bypass status
-  if (!flags.system_flag && !flags.check && flags.bypass && !flags.alarm && !armed) {
+  if (!flags.system_flag && !flags.check && flags.bypass && !flags.alarm && !zone_fire && !armed) {
     zones.set_zone_bypass(zone_no, true);
     zones.touch_zone_time(zone_no);
   }

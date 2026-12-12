@@ -31,6 +31,31 @@
 namespace esphome::alarm_panel {
 static constexpr const char *TAG = "vista-pkt";
 
+// Zone number from an F7 display line: "FAULT 104 GARAGE" -> 104,
+// "CHECK 103" -> 103.  The line must start (after spaces) with a word of
+// letters, then at least one space, then the number, which is read whole
+// whatever its digit count and capped while accumulating, as in the AUI
+// zone-list parser.  Returns -1 when the line has no such number.
+static int zone_from_prompt(const char *p) {
+  constexpr int k_num_cap = 1000;
+  while (*p == ' ')
+    p++;
+  const char *word = p;
+  while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))
+    p++;
+  if (p == word || *p != ' ')
+    return -1;
+  while (*p == ' ')
+    p++;
+  int n = -1;
+  for (; *p >= '0' && *p <= '9'; p++) {
+    n = (n < 0 ? 0 : n) * 10 + (*p - '0');
+    if (n > k_num_cap)
+      n = k_num_cap;
+  }
+  return n;
+}
+
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------
@@ -184,7 +209,10 @@ StatusFlags PacketDispatcher::decode_status_flags_(const char *cbuf, int size) {
     }
   }
 
-  flags.zone = static_cast<int>(to_dec(cbuf[5]));
+  // Byte 5 is the displayed zone in BCD, which only reaches 99.  Read it
+  // unsigned: as a plain char, 0x91-0x99 went negative through to_dec().
+  const uint8_t zone_byte = static_cast<uint8_t>(cbuf[5]);
+  flags.zone = to_dec(zone_byte);
   flags.beeps = cbuf[6] & K_BIT_MASK_BYTE1_BEEP;
 
   flags.fire = ((cbuf[7] & K_BIT_MASK_BYTE2_FIRE) > 0);
@@ -216,6 +244,17 @@ StatusFlags PacketDispatcher::decode_status_flags_(const char *cbuf, int size) {
 
   translate_prompt(&cbuf[12], stripped_byte12, flags.prompt1);
   translate_prompt(&cbuf[28], cbuf[28], flags.prompt2);
+
+  // Zones of 100 and up (and three-digit device numbers such as "CHECK
+  // 103") do not fit byte 5's BCD.  Above 0x90 the byte cannot be
+  // trusted, so the number is taken from the display text instead -- the
+  // threshold upstream (Dilbert66) uses.  Zones 91-99 take this path too
+  // and parse to the same number.
+  if (zone_byte > 0x90) {
+    const int z = zone_from_prompt(flags.prompt1);
+    if (z > 0)
+      flags.zone = z;
+  }
 
   return flags;
 }

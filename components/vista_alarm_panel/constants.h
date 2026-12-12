@@ -14,7 +14,7 @@ inline constexpr uint8_t K_BIT_MASK_BYTE1_NIGHT = 0x10;
 
 inline constexpr uint8_t K_BIT_MASK_BYTE2_ARMED_STAY = 0x80;
 inline constexpr uint8_t K_BIT_MASK_BYTE2_LOW_BAT = 0x40;
-inline constexpr uint8_t K_BIT_MASK_BYTE2_ALARM_ZONE = 0x20;
+inline constexpr uint8_t K_BIT_MASK_BYTE2_ALARM_ZONE = 0x20;  // displayed zone is a fire zone in alarm
 inline constexpr uint8_t K_BIT_MASK_BYTE2_READY = 0x10;
 inline constexpr uint8_t K_BIT_MASK_BYTE2_UNKNOWN = 0x08;
 inline constexpr uint8_t K_BIT_MASK_BYTE2_SYSTEM_FLAG = 0x04;
