@@ -115,7 +115,11 @@ void ZoneManager::publish_zone_(Zone *zt) {
   }
 
   if (zt->binary_sensor != nullptr)
-    zt->binary_sensor->process(zt->open || zt->check || (zt->alarm && alarm_counts_as_open_));
+    // Open (or, in the F7-only fallback, in alarm) -- not check.  A check
+    // is a trouble such as a case tamper: a 5800PIR with its cover off for
+    // a battery change read as motion for 80 s.  The trouble still shows as
+    // "T" on the text sensor, "CK" in the zone status, and on Trouble.
+    zt->binary_sensor->process(zt->open || (zt->alarm && alarm_counts_as_open_));
 }
 
 void ZoneManager::set_alarm_counts_as_open(bool on) {
@@ -333,8 +337,9 @@ void ZoneManager::set_zone_check(uint8_t zone_number, bool check) {
     return;
   z->check = check;
   if (check) {
-    // Check/trouble supersedes open and alarm.
-    z->open = false;
+    // A trouble supersedes the alarm.  It leaves open alone: the binary
+    // sensor reports only open, so a zone that is open and in trouble
+    // must still read open.  The text sensor shows "T" ahead of "O".
     z->alarm = false;
   }
   z->time = esp_timer_get_time();
@@ -351,7 +356,10 @@ void ZoneManager::set_zone_check(uint8_t zone_number, bool check) {
 void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
   ZoneMutexGuard guard(zone_mutex_);
   Zone *zt = get_zone_by_rf_serial(serial);
-  if (zt == nullptr || !zt->active || zt->rflowbat == lowbat)
+  if (zt == nullptr || !zt->active)
+    return;
+  const bool cleared_panel = note_radio_battery_(zt, lowbat);
+  if (zt->rflowbat == lowbat && !cleared_panel)
     return;
   zt->rflowbat = lowbat;
   ESP_LOGI(TAG, "RF serial %" PRIu32 " (zone %d) low battery %s by heartbeat", serial, zt->zone,
@@ -360,12 +368,34 @@ void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
   publish_zone_status_if_changed_();
 }
 
+// The sensor's own radio message is the most direct word on its battery:
+// a good one clears the panel's LOBAT flag at once, rather than waiting
+// out K_PANEL_LOWBAT_HOLD_US.  After a battery change the sensor reported
+// good at 21:09:11; the panel's report of it cleared (CID 3384) followed
+// at 21:09:28, and the hold ran on to 21:11:10.  Returns true if it
+// cleared the flag.  Caller holds zone_mutex_.
+bool ZoneManager::note_radio_battery_(Zone *z, bool lowbat) {
+  if (lowbat)
+    return false;
+  z->radio_goodbat_time = esp_timer_get_time();
+  if (!z->panel_lowbat)
+    return false;
+  z->panel_lowbat = false;
+  ESP_LOGI(TAG, "Zone %d: sensor reports a good battery; clearing panel low battery", z->zone);
+  return true;
+}
+
 void ZoneManager::note_panel_lowbat(uint8_t zone_number) {
   ZoneMutexGuard guard(zone_mutex_);
   Zone *z = get_zone(zone_number);
   if (z == nullptr || !z->active)
     return;
-  z->panel_lowbat_time = esp_timer_get_time();
+  const int64_t now = esp_timer_get_time();
+  // A LOBAT frame just after the sensor reported a good battery lags it:
+  // the panel got the same message through the relay.
+  if (z->radio_goodbat_time != 0 && now - z->radio_goodbat_time < K_PANEL_LOWBAT_RADIO_GUARD_US)
+    return;
+  z->panel_lowbat_time = now;
   if (z->panel_lowbat)
     return;
   z->panel_lowbat = true;
@@ -562,6 +592,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
     } else {
       zt->open = open;
       zt->rflowbat = lowbat;
+      note_radio_battery_(zt, lowbat);
       publish_zone_(zt);
     }
   }
@@ -628,6 +659,7 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
   zt->time = now;
   zt->open = open;
   zt->rflowbat = lowbat;
+  note_radio_battery_(zt, lowbat);
 
   ESP_LOGD(TAG, "RF direct: serial=%" PRIu32 "  open=%d  lowbat=%d  rssi=%d dBm", serial, open, lowbat, rssi);
 

@@ -281,6 +281,10 @@ inline constexpr int64_t K_DIRECT_SUPPRESS_US = 3'000'000LL;
 // the display last named it.  See ZoneManager::refresh().
 inline constexpr int64_t K_PANEL_LOWBAT_HOLD_US = 120'000'000LL;
 
+// A "LOBAT nn" frame within this long of the sensor's radio reporting a
+// good battery is taken as lagging, and does not set the flag again.
+inline constexpr int64_t K_PANEL_LOWBAT_RADIO_GUARD_US = 10'000'000LL;
+
 // When the display has settled on one message after an alarm, the hold
 // ends once that message has filled this many frames in a row over at least
 // this long.  A keypress makes the panel resend the current text, and

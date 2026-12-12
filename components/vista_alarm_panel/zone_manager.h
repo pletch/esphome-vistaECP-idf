@@ -105,6 +105,8 @@ class ZoneManager {
     // refresh() drops it once the display has stopped naming the zone.
     bool panel_lowbat{false};
     int64_t panel_lowbat_time{0};
+    // When the sensor's own radio message last reported a good battery.
+    int64_t radio_goodbat_time{0};
     bool emulated{false};  // zone is software-emulated (no physical sensor)
   };
 
@@ -338,7 +340,7 @@ class ZoneManager {
   // Internal helpers
   // -------------------------------------------------------------------
 
-  // Publish both the binary sensor (open || check) and the text sensor
+  // Publish both the binary sensor (open) and the text sensor
   // (formatted state string) for a single zone.  Does nothing if both
   // sensor pointers are null.  Publishes unconditionally — see the
   // note on the definition before adding any change-detection here.
@@ -354,6 +356,11 @@ class ZoneManager {
   // Apply the low-battery bit of an RF heartbeat to the sensor's zone,
   // leaving open state alone.  Takes zone_mutex_ itself.
   void apply_heartbeat_lowbat_(uint32_t serial, bool lowbat);
+
+  // A radio message's battery bit for this zone's sensor: a good battery
+  // clears the panel's LOBAT flag at once.  Returns true if it did.
+  // Caller holds zone_mutex_.
+  bool note_radio_battery_(Zone *z, bool lowbat);
 
   // Guard+lookup helper for set_zone_* methods.  Caller must hold
   // zone_mutex_.  Returns z only when the flag at 'field' needs to
