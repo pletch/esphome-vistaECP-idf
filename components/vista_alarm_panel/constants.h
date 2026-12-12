@@ -286,6 +286,13 @@ inline constexpr int64_t K_DIRECT_SUPPRESS_US = 3'000'000LL;
 // the display last named it.  See ZoneManager::refresh().
 inline constexpr int64_t K_PANEL_LOWBAT_HOLD_US = 120'000'000LL;
 
+// How long the panel's own low-battery flag holds after the last frame that
+// showed it.  The panel shows low battery as one message in its display
+// rotation, not on every frame, so a timeout on the order of the zone TTL
+// would flap.  Deliberately generous: a late clear costs little.  The hold
+// does not run while any partition is armed.
+inline constexpr int64_t K_PANEL_BATTERY_HOLD_US = 300'000'000LL;
+
 // A "LOBAT nn" frame within this long of the sensor's radio reporting a
 // good battery is taken as lagging, and does not set the flag again.
 inline constexpr int64_t K_PANEL_LOWBAT_RADIO_GUARD_US = 10'000'000LL;

@@ -401,8 +401,19 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   zones.refresh(part.partition, current, ttl);
 
   // --- Battery / low-battery time tracking ---
-  if (flags.low_battery && (flags.system_flag || flags.check)) {
+  // While any partition is armed the hold does not run: it restarts from
+  // disarm, so a low battery reported going into arming stays on through
+  // the armed period whether or not the panel keeps showing it.
+  bool any_armed = current.armed;
+  for (const auto &p : partitions_)
+    any_armed = any_armed || p.partition_state.previous_light_states.armed;
+  if ((flags.low_battery && (flags.system_flag || flags.check)) || (current_bat_state_ && any_armed)) {
     current_bat_state_ = true;
+    bat_seen_time_ = now;
+  } else if (current_bat_state_ && (now - bat_seen_time_) > K_PANEL_BATTERY_HOLD_US) {
+    ESP_LOGI(TAG, "Panel low battery not shown for %lld s; clearing.",
+             static_cast<long long>(K_PANEL_BATTERY_HOLD_US / 1'000'000LL));
+    current_bat_state_ = false;
   }
 
   // --- Publish system state if changed ---
@@ -431,7 +442,7 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   LightStates s;
 
   // Start from a known baseline each call — nothing carries over from last
-  // tick except bat, which is latched in current_bat_state_.
+  // tick except bat, which is held in current_bat_state_.
   s.ac = flags.ac_power;
   s.ready = flags.ready;
   s.chime = flags.chime;
@@ -456,9 +467,8 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   // Trouble is a derived flag: no AC, or battery issue, or device check.
   s.trouble = !s.ac || s.check;
 
-  // Low battery is not carried by every frame, so use the latched value
-  // (see VistaESPHome::update()) so publish_light_states compares
-  // consistently.
+  // Low battery is not carried by every frame, so use the held value (see
+  // process_status_flags()) so publish_light_states compares consistently.
   s.bat = current_bat_state_;
 
   return s;

@@ -229,14 +229,6 @@ void VistaESPHome::loop() {
 }
 
 void VistaESPHome::update() {
-  // NOTE: the panel low-battery flag is deliberately not timed out.
-  // Clearing it 'ttl' after the last F7 that reported it (ttl defaults to
-  // 30 s) would make it flap: the panel surfaces low battery as a rotating
-  // system message rather than a continuously-asserted flag, and F7 status
-  // frames arrive only every ~10 s.  The flag stays latched until reboot.
-  // A timeout would need to match the panel's message cadence, not the
-  // zone TTL.
-
   // Connection watchdog — log if no data has arrived in 30 seconds.
   if (!vistabus_.connected() && (esp_timer_get_time() - last_connection_check_) > 30LL * 1000 * 1000) {
     ESP_LOGE(TAG, "Data timeout — is the panel connected?");

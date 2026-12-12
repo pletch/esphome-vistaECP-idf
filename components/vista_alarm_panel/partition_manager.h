@@ -207,9 +207,12 @@ class PartitionManager {
   VistaEcpBinarySensor *ac_sensor_{nullptr};
   VistaEcpBinarySensor *bat_sensor_{nullptr};
 
-  // Battery state is managed here rather than inside LightStates
-  // because it has independent decay timing separate from the F7 cycle.
+  // Battery state is managed here rather than inside LightStates because
+  // it is held across frames: set by a frame showing low battery, cleared
+  // K_PANEL_BATTERY_HOLD_US after the last such frame, counting only time
+  // spent with every partition disarmed.
   bool current_bat_state_{false};
+  int64_t bat_seen_time_{0};
 
   // Timestamp of the last force-refresh cycle (every 5 minutes).
   int64_t last_force_refresh_{0};
