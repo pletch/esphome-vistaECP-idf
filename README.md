@@ -43,7 +43,7 @@ This is a highly modified fork of [Dilbert66/esphome-vistaECP](https://github.co
 ## Prerequisites
 
 - **Hardware**: ESP32 (any variant with at least 2 hardware UARTs). ESP8266 is not supported.
-- **ESPHome**: 2024.6 or later recommended.
+- **ESPHome**: 2026.11 or later. That is the release it is developed and tested on; earlier releases are untested.
 - **Home Assistant**: Any recent version with the ESPHome integration.
 - **Panel programming access**: You will need to enter your panel's installer programming mode to assign a virtual keypad address.
 

@@ -431,7 +431,7 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   LightStates s;
 
   // Start from a known baseline each call — nothing carries over from last
-  // tick except bat, which has its own decay path in refreshSensors.
+  // tick except bat, which is latched in current_bat_state_.
   s.ac = flags.ac_power;
   s.ready = flags.ready;
   s.chime = flags.chime;
@@ -456,9 +456,9 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   // Trouble is a derived flag: no AC, or battery issue, or device check.
   s.trouble = !s.ac || s.check;
 
-  // Battery state has decay handled externally; preserve last known value
-  // here so publish_light_states can compare consistently.
-  // Callers set bat_ directly via set_bat_state() when low_battery_time expires.
+  // Low battery is not carried by every frame, so use the latched value
+  // (see VistaESPHome::update()) so publish_light_states compares
+  // consistently.
   s.bat = current_bat_state_;
 
   return s;
