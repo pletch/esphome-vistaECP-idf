@@ -514,7 +514,12 @@ void VistaECP::dispatch_f6(const SendPacket &pkt_to_send) {
     }
   } else  // ACK was for another device — drain its response byte.
   {
-    rx_bytes = this->uart_read_bytes_event(vistabus_.uart_num, data, 1, pdMS_TO_TICKS(50), vistabus_.uartevtQueue);
+    // The panel's echo of the device's reply comes once the reply has been
+    // sent, so its delay grows with the reply's length -- see
+    // K_F6_ECHO_WAIT_MS.  Missed, it was read by the main loop as an
+    // unknown header and logged as EXT.
+    rx_bytes = this->uart_read_bytes_event(vistabus_.uart_num, data, 1, pdMS_TO_TICKS(K_F6_ECHO_WAIT_MS),
+                                           vistabus_.uartevtQueue);
 #ifdef DEBUG_LOG
     if (rx_bytes)  // single response byte from the addressed device
     {
@@ -577,19 +582,71 @@ void VistaECP::dispatch_f8() {
       received_packet.payload[1] = data[0];  // expander address
       received_packet.payload[2] = data[1];  // body length
       const int want = static_cast<int>(data[1]);
-      rx_bytes = this->get_packet_event(&received_packet, data, 3, want, vistabus_.uart_num,
-                                        pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue, sizeof(data));
-      const bool f8_ok = valid_chksum(received_packet.payload, 0, rx_bytes + 3);
+
+      // A zero-length frame ("F8 59 00") ends at its third byte with no
+      // checksum -- see dispatch_f9(), which gets the same frames.  Logged
+      // as "F8 59": the 00 is read as the frame end, like the end bytes
+      // never shown elsewhere in the log.
+      bool f8_ok;
+      if (want == 0) {
+        received_packet.size = 2;
+        f8_ok = true;
+      } else {
+        rx_bytes = this->get_packet_event(&received_packet, data, 3, want, vistabus_.uart_num,
+                                          pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue, sizeof(data));
+        f8_ok = valid_chksum(received_packet.payload, 0, rx_bytes + 3);
+      }
       if (f8_ok) {
         // Forward to monitor task for expansion-bus correlation.
         uint32_t val = 0xF8 << 8 | received_packet.payload[1];
         if (vistabus_.monitor_rx_task_Handle != nullptr)
           xTaskNotify(vistabus_.monitor_rx_task_Handle, val, eSetValueWithOverwrite);
       }
+
+      xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(0));
+
+      // The panel follows a zero-length frame with an echo of the device's
+      // reply (e.g. 19 after "F8 59 00").  Consume it here so the main loop
+      // does not take it for a header.
+      if (want == 0) {
+        const int echo = this->read_panel_echo_(K_ZERO_LEN_ECHO_WAIT_MS);
+#ifdef DEBUG_LOG
+        if (echo >= 0) {
+          received_packet.payload[0] = static_cast<char>(echo);
+          received_packet.size = 1;
+          xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(0));
+        }
+#else
+        (void) echo;
+#endif
+      }
+      return;
     }
   }
 
   xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(0));
+}
+
+// Read the byte the panel sends on yellow after an F8/F9 exchange: the first
+// byte of the device's green-wire reply, repeated back.
+//
+// Any 0x00 ahead of it is skipped.  After a normal F9 frame one arrives
+// before the echo; it may be the panel's end-of-frame byte, and whether a
+// zero-length frame's own 00 is a length or that same end byte is not
+// settled.  Skipping zeros reads the echo correctly either way.
+//
+// timeout_ms applies per byte.  Returns the echo, or -1 when only zeros or
+// nothing arrived (the device did not answer, so the panel had no echo).
+int VistaECP::read_panel_echo_(int timeout_ms) {
+  constexpr int k_max_leading_zeros = 2;
+  uint8_t b = 0;
+  for (int i = 0; i <= k_max_leading_zeros; i++) {
+    if (this->uart_read_bytes_event(vistabus_.uart_num, &b, 1, pdMS_TO_TICKS(timeout_ms), vistabus_.uartevtQueue) != 1)
+      return -1;
+    if (b != 0)
+      return b;
+  }
+  return -1;
 }
 
 // 0xF9 — RF receiver poll.
@@ -599,8 +656,8 @@ void VistaECP::dispatch_f8() {
 // forwarded to the monitor task, and quick_decodeF9() is called inline if
 // LRR emulation is active (timing is too tight to go via the receive queue).
 //
-// After forwarding to the receive queue, the two trailing bytes (zero pad +
-// panel status) are drained.
+// After forwarding to the receive queue, the panel's echo of the LRR's reply
+// is read (see read_panel_echo_()) and logged as PANEL-->LRR.
 void VistaECP::dispatch_f9() {
   uint8_t data[K_RX_BUF_SIZE + 1];
   ReceivedPacket received_packet{};
@@ -615,21 +672,46 @@ void VistaECP::dispatch_f9() {
     received_packet.payload[2] = data[1];  // body length
 
     const int want = static_cast<int>(data[1]);
-    rx_bytes = this->get_packet_event(&received_packet, data, 3, want, vistabus_.uart_num, pdMS_TO_TICKS(K_UART_DELAY),
-                                      vistabus_.uartevtQueue, sizeof(data));
 
-    const bool f9_ok = valid_chksum(received_packet.payload, 0, rx_bytes + 3);
+    // A zero-length frame (e.g. "F9 43 00") ends at its third byte.  The
+    // length byte counts the body *and* its checksum -- "F9 43 02 53 6F"
+    // carries 53 plus checksum 6F -- so with a length of 0 there is no
+    // checksum, and valid_chksum() over F9+addr+00 could never pass: every
+    // one was counted as a checksum failure.  (The 00 may instead be an
+    // end-of-frame byte on a two-byte frame; the frame ends here either way.)
+    // The panel sends these around LRR reporting -- seen during AC loss.
+    //
+    // The LRR answers on green and the panel echoes that answer on yellow
+    // (03 after "F9 43 00"), exactly as for a status poll, so the frame
+    // gets the full treatment below: a monitor notification to pair the
+    // green reply, and the echo drain.  Not handed to quick_decode_f9_():
+    // there is no body, and what an emulated LRR should answer is unknown.
+    //
+    // Logged as "F9 43": the 00 has been read off the bus, but it is shown
+    // no more than the end bytes elsewhere in the log are.
+    bool f9_ok;
+    if (want == 0) {
+      received_packet.size = 2;
+      f9_ok = true;
+    } else {
+      rx_bytes = this->get_packet_event(&received_packet, data, 3, want, vistabus_.uart_num,
+                                        pdMS_TO_TICKS(K_UART_DELAY), vistabus_.uartevtQueue, sizeof(data));
+      f9_ok = valid_chksum(received_packet.payload, 0, rx_bytes + 3);
+    }
+
     if (f9_ok) {
       received_packet.source = 0xF9;
 
-      // Pack address and first body byte into a 32-bit value for the monitor task.
+      // Pack address and first body byte into a 32-bit value for the monitor
+      // task.  A zero-length frame has no body; payload[3] is still zero from
+      // initialization, which dispatch_ext_f9() treats as a one-byte reply.
       uint32_t val = 0xF9 << 16 | received_packet.payload[1] << 8 | received_packet.payload[3];
       if (vistabus_.monitor_rx_task_Handle != nullptr)
         xTaskNotify(vistabus_.monitor_rx_task_Handle, val, eSetValueWithOverwrite);
 
       // If we are emulating an LRR module, respond immediately — the panel
       // has a very short ACK window that cannot wait for the receive queue.
-      if (vistabus_.LRRemulation)
+      if (vistabus_.LRRemulation && want > 0)
         this->quick_decode_f9_(received_packet.payload);
     } else {
       received_packet.source = 0xCF;
@@ -638,15 +720,19 @@ void VistaECP::dispatch_f9() {
     xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(0));
 
     if (received_packet.source == 0xF9) {
-      // Drain the two trailing bytes: a zero pad byte and the panel status byte.
-      rx_bytes = this->uart_read_bytes_event(vistabus_.uart_num, data, 2, pdMS_TO_TICKS(30), vistabus_.uartevtQueue);
+      // The echo of the LRR's reply.  Logged from the echo itself: the old
+      // code logged data[1] whatever arrived, so a lone byte left the frame's
+      // own checksum there to be reported as the echo ("F9 83 02 53 2F"
+      // followed by a bogus "2F").
+      const int echo = this->read_panel_echo_(want == 0 ? K_ZERO_LEN_ECHO_WAIT_MS : K_F9_ECHO_WAIT_MS);
 #ifdef DEBUG_LOG
-      if (rx_bytes)  // log the panel status byte (data[1]; data[0] is the zero pad)
-      {
-        received_packet.payload[0] = data[1];
+      if (echo >= 0) {
+        received_packet.payload[0] = static_cast<char>(echo);
         received_packet.size = 1;
         xQueueSend(vistabus_.receiveQueue, &received_packet, pdMS_TO_TICKS(0));
       }
+#else
+      (void) echo;
 #endif
     }
   }
@@ -916,7 +1002,11 @@ void VistaECP::dispatch_ext_f8(uint32_t val, uint8_t header) {
   data[0] = header;
 
   // Sync: discard up to 2 bytes until the address matches val's low byte.
-  while ((data[0]) != static_cast<uint8_t>(val) && n < 2) {
+  // Low six bits only, as in dispatch_ext_f9(): the top two are a sequence
+  // field (19, 59, 99 and D9 all address the same device), and the reply to
+  // a zero-length "F8 59 00" is 19.
+  constexpr uint8_t k_addr_mask = 0x3F;
+  while ((data[0] & k_addr_mask) != (static_cast<uint8_t>(val) & k_addr_mask) && n < K_MONITOR_SYNC_MAX_SKIP) {
     rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
     n++;
   }
@@ -940,9 +1030,14 @@ void VistaECP::dispatch_ext_f9(uint32_t val, uint8_t header) {
   uint8_t n = 0;
   data[0] = header;
 
-  // Accept either the plain address or the address with bit 6 set.
-  uint8_t mb = static_cast<uint8_t>(val >> 8) + 0x40;
-  while (data[0] != mb && data[0] != static_cast<uint8_t>(val >> 8) && n < 2) {
+  // Match on the low six bits only.  The top two are a sequence field the
+  // LRR sets for itself: polls to 43 drew replies of 43 and 83, and a
+  // zero-length "F9 43 00" drew 03.  The old test accepted only the
+  // address and address + 0x40, so the 03 reply was skipped and the sync
+  // ate the next exchange's bytes.
+  constexpr uint8_t k_addr_mask = 0x3F;
+  const uint8_t addr = static_cast<uint8_t>(val >> 8) & k_addr_mask;
+  while ((data[0] & k_addr_mask) != addr && n < K_MONITOR_SYNC_MAX_SKIP) {
     rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
     n++;
   }
@@ -1091,7 +1186,7 @@ void VistaECP::dispatch_ext_fb(uint32_t val, uint8_t header) {
   }
 
   // Sync to the expected receiver address byte.
-  while (data[0] != req_addr && n < 2) {
+  while (data[0] != req_addr && n < K_MONITOR_SYNC_MAX_SKIP) {
     rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
     n++;
   }

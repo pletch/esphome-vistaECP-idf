@@ -172,6 +172,7 @@ class VistaECP {
   // Timing-sensitive inline response to an F9 poll when LRR emulation is active.
   // Must run synchronously (not via the receiveQueue) to meet the panel's ACK window.
   void quick_decode_f9_(const char *cbuf);
+  int read_panel_echo_(int timeout_ms);
 
   // Timing-sensitive inline response to an FB poll when RF emulation is active.
   // Pulls the pending RF message from deviceMsgQueue and encodes the reply.

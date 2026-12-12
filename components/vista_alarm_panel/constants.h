@@ -44,6 +44,25 @@ inline constexpr uint16_t K_UART_RX_TX_TASK_STACK_SIZE = 4096;
 inline constexpr uint16_t K_UART_MONITOR_TASK_STACK_SIZE = 3072;
 inline constexpr uint8_t K_UART_DELAY = 15;
 
+// Per-byte wait for the panel's yellow-wire echo of a device reply, read by
+// VistaECP::read_panel_echo_().  Both block rx_tx_task while waiting.
+//
+// After a normal F9 frame the echo lands ~24 ms after the frame; 30 ms is
+// the long-standing value.  After a zero-length F8/F9 frame it was logged
+// at 23-31 ms, so that gets more room.  The next frame followed 100 ms or
+// more later in every case seen, and when the device stays silent (as for
+// "F9 93 00") the whole wait is spent, so it must stay well short of that.
+inline constexpr uint8_t K_F9_ECHO_WAIT_MS = 30;
+inline constexpr uint8_t K_ZERO_LEN_ECHO_WAIT_MS = 50;
+
+// Wait for the panel's echo after an F6 poll to another device, counted
+// from the end of the poll.  The echo follows the device's reply, so it
+// comes later the longer the reply: measured 32-36 ms after a 9-byte
+// touchscreen reply, 47-48 ms after 14 bytes and 69-73 ms after 24.  The
+// old 50 ms missed every 24-byte reply's echo.  No polled touchscreen
+// failed to reply in four logs, so the full wait is rarely spent.
+inline constexpr uint8_t K_F6_ECHO_WAIT_MS = 100;
+
 // Depth of the UART driver's event queue for the primary (full-duplex) port.
 //
 // The driver posts one UART_DATA event per received byte, and the ISR drops
@@ -91,6 +110,25 @@ inline constexpr uint32_t K_MONITOR_SYNC_NOTIFY_WAIT_MS = 500;
 // The reply follows its poll immediately and is usually buffered before this
 // task is woken, so the read itself needs only a short grace period.
 inline constexpr uint32_t K_MONITOR_SYNC_READ_WAIT_MS = 20;
+
+// How many green-wire bytes the F8, F9 and FB monitor handlers may read while
+// looking for the start of a reply before giving up.
+//
+// Every device's address mark pulse lands in the monitor's ring.  Only our
+// own are flushed (see mark_pulse_()); another device's carries no
+// notification, so whichever handler reads next finds it ahead of the reply.
+// A device at address 16 or above marks with three bytes -- FF FF FD for
+// address 25, which is where the panel sends its F8 traffic -- and lone FF
+// bytes turn up beside those exchanges too.  The old limit of 2 could not
+// get past that: an emulated RF reply was once read as FF FD 00 54 89 F1 3E,
+// four junk bytes ahead and its last two cut off, and counted as a checksum
+// failure though the bus itself was clean.
+//
+// Mark bytes are never a valid reply start for these handlers (FF and FD
+// mask to neither 0x03 nor 0x19, and an FB reply from receiver 0 begins with
+// 00), so skipping them is safe.  The cost is bounded by K_UART_DELAY per
+// read, and only when the reply never comes.
+inline constexpr uint8_t K_MONITOR_SYNC_MAX_SKIP = 5;
 
 inline constexpr uint16_t K_PULSE_CYCLE_PERIOD =
     550;  // maximum period of long low pulse cycle on yellow wire in ms. sets maximum delay of rx_tx_task looping.
