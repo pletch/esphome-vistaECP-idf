@@ -158,9 +158,20 @@ class CC1101Receiver {
   // De-duplication state
   struct DedupeEntry {
     uint32_t serial;
-    uint8_t status;
+    uint8_t status;  // status last forwarded
     int64_t timestamp;
+    // Latest status heard inside the burst window, if it differs from the
+    // one forwarded.  Forwarded when the window closes: see flush_burst_tails().
+    bool tail_pending{false};
+    uint8_t tail_status{0};
+    int8_t tail_rssi{0};
   };
+  // Forward a packet to Home Assistant (rf_direct_queue) and the panel.
+  void forward_(uint32_t serial, uint8_t status, int8_t rssi);
+  // Forward the final state of any burst that ended on a different state
+  // from the one forwarded at its start.  Returns the time until the next
+  // pending tail is due, in us, or -1 if none is pending.
+  int64_t flush_burst_tails_(int64_t now);
   DedupeEntry dedupe_history_[K_DEDUPE_HISTORY_SIZE]{};
   uint8_t dedupe_idx_{0};
   int8_t rssi_threshold_{-87};

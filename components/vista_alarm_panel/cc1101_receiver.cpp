@@ -156,6 +156,8 @@ void CC1101Receiver::rx_task(void *param) {
       next_health_us = loop_us + health_period_us;
     }
 
+    const int64_t tail_due_us = self->flush_burst_tails_(loop_us);
+
     if (!self->receive_armed_) {
 #if CC1101_RMT_EOF_CHECK
       // The driver never clears these raw flags in DMA mode, so clear them
@@ -180,6 +182,8 @@ void CC1101Receiver::rx_task(void *param) {
 #if CC1101_RMT_EOF_CHECK
     wait_ms = std::min(wait_ms, K_CC1101_RMT_EOF_CHECK_MS);
 #endif
+    if (tail_due_us >= 0)
+      wait_ms = std::min(wait_ms, static_cast<uint32_t>(tail_due_us / 1000) + 1);
     uint32_t notification = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
 #if CC1101_RMT_EOF_CHECK
     // Lost-EOF check (see top of file).  A healthy EOF follows RX_END within
@@ -246,21 +250,31 @@ void CC1101Receiver::rx_task(void *param) {
       // Two-tier dedup:
       //   Burst tier  (serial only, 300 ms): collapses all retransmissions
       //     within a single RF burst, including interleaved fault/clear status
-      //     bytes that some sensors emit during state transitions.
+      //     bytes that some sensors emit during state transitions.  The
+      //     latest status heard in the window is kept, and if it differs
+      //     from the one forwarded it is forwarded when the window closes,
+      //     so a real open-then-close inside 300 ms is not left open until
+      //     the sensor's next heartbeat.
       //   Long-range  (serial+status, 2.5 s): suppresses exact repeats that
       //     slip through after the burst window.
-      for (const auto &entry : self->dedupe_history_) {
-        if (entry.serial != pkt.serial)
+      //   The burst tier is checked across all entries first, so the tail is
+      //   recorded on the burst's own entry, not an older one for the serial.
+      for (auto &entry : self->dedupe_history_) {
+        if (entry.serial != pkt.serial || now - entry.timestamp >= K_DEDUPE_BURST_WINDOW_US)
           continue;
-        int64_t age = now - entry.timestamp;
-        if (age < K_DEDUPE_BURST_WINDOW_US) {
-          is_duplicate = true;
+        // The supervision bit alone is not a change of state.
+        entry.tail_pending = ((pkt.ecp_status ^ entry.status) & ~0x04) != 0;
+        entry.tail_status = pkt.ecp_status;
+        entry.tail_rssi = rssi;
+        is_duplicate = true;
+        break;
+      }
+      for (const auto &entry : self->dedupe_history_) {
+        if (is_duplicate)
           break;
-        }
-        if (entry.status == pkt.ecp_status && age < K_DEDUPE_LONG_RANGE_WINDOW_US) {
+        if (entry.serial == pkt.serial && entry.status == pkt.ecp_status &&
+            now - entry.timestamp < K_DEDUPE_LONG_RANGE_WINDOW_US)
           is_duplicate = true;
-          break;
-        }
       }
 
       if (is_duplicate) {
@@ -270,27 +284,53 @@ void CC1101Receiver::rx_task(void *param) {
         ESP_LOGI(TAG, "RF sensor: serial=0x%05lX (%lu)  ecp_status=0x%02X  hb=%d  rssi=%d dBm",
                  (unsigned long) pkt.serial, (unsigned long) pkt.serial, pkt.ecp_status, pkt.heartbeat, rssi);
 
-      self->stats_.forwarded++;
-
       // Add to circular history buffer
       self->dedupe_history_[self->dedupe_idx_] = {pkt.serial, pkt.ecp_status, now};
       self->dedupe_idx_ = (self->dedupe_idx_ + 1) % K_DEDUPE_HISTORY_SIZE;
 
-      // Post all valid packets (including heartbeats) to rf_direct_queue.
-      // Non-heartbeat packets: rf_direct_task publishes zone state to HA
-      //   immediately, bypassing the panel F1 poll → FA/FB round-trip.
-      // Heartbeat packets: on_rf_direct() stores RSSI in the cache then
-      //   returns early without updating zone state, so that on_rf_zone_packet()
-      //   can append RSSI to the rf_messages heartbeat string.
-      if (self->bus_.rf_direct_queue != nullptr) {
-        RfDirectMsg direct{pkt.serial, pkt.ecp_status, rssi};
-        xQueueSend(self->bus_.rf_direct_queue, &direct, 0);  // non-blocking
-      }
-
-      // ECP path: always forward to the panel via the emulated RF receiver.
-      self->bus_.send_rf_msg(pkt.serial, pkt.ecp_status);
+      self->forward_(pkt.serial, pkt.ecp_status, rssi);
     }
   }
+}
+
+void CC1101Receiver::forward_(uint32_t serial, uint8_t status, int8_t rssi) {
+  stats_.forwarded++;
+
+  // Post all valid packets (including heartbeats) to rf_direct_queue.
+  // Non-heartbeat packets: rf_direct_task publishes zone state to HA
+  //   immediately, bypassing the panel F1 poll → FA/FB round-trip.
+  // Heartbeat packets: on_rf_direct() stores RSSI in the cache then
+  //   returns early without updating zone state, so that on_rf_zone_packet()
+  //   can append RSSI to the rf_messages heartbeat string.
+  if (bus_.rf_direct_queue != nullptr) {
+    RfDirectMsg direct{serial, status, rssi};
+    xQueueSend(bus_.rf_direct_queue, &direct, 0);  // non-blocking
+  }
+
+  // ECP path: always forward to the panel via the emulated RF receiver.
+  bus_.send_rf_msg(serial, status);
+}
+
+int64_t CC1101Receiver::flush_burst_tails_(int64_t now) {
+  int64_t next_due = -1;
+  for (auto &entry : dedupe_history_) {
+    if (!entry.tail_pending)
+      continue;
+    const int64_t due = entry.timestamp + K_DEDUPE_BURST_WINDOW_US;
+    if (now < due) {
+      if (next_due < 0 || due - now < next_due)
+        next_due = due - now;
+      continue;
+    }
+    entry.tail_pending = false;
+    ESP_LOGI(TAG, "RF sensor: serial=0x%05lX burst ended on status 0x%02X (forwarded 0x%02X); forwarding it",
+             (unsigned long) entry.serial, entry.tail_status, entry.status);
+    // Restart the windows from the forwarded state, as for any new packet.
+    entry.status = entry.tail_status;
+    entry.timestamp = now;
+    forward_(entry.serial, entry.tail_status, entry.tail_rssi);
+  }
+  return next_due;
 }
 
 // ---------------------------------------------------------------------------
