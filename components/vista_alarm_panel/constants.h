@@ -130,6 +130,21 @@ inline constexpr uint32_t K_MONITOR_SYNC_READ_WAIT_MS = 20;
 // read, and only when the reply never comes.
 inline constexpr uint8_t K_MONITOR_SYNC_MAX_SKIP = 5;
 
+// After the LRR's one-byte answer to a zero-length F9, more bytes follow on
+// the green wire -- at least four, of unknown meaning.  Unread, they sat in
+// the monitor buffer until the next touchscreen reply was read from the
+// wrong byte (a "length" of 236 / 172 / 108).  dispatch_ext_f9() now reads
+// them: it waits this long for the first, then K_UART_DELAY between bytes.
+inline constexpr int K_LRR_ZERO_LEN_TAIL_FIRST_MS = 100;
+inline constexpr int K_LRR_ZERO_LEN_TAIL_MAX_BYTES = 12;
+
+// Keypad/AUI reply reader (dispatch_ext_f6): the most leading bytes it skips
+// looking for the polled address, and the longest reply length it believes.
+// Real replies run 02-16 hex bytes; a "length" above this means the address
+// byte it matched was a stray, so it resumes scanning instead.
+inline constexpr uint8_t K_MONITOR_F6_SYNC_MAX_SKIP = 10;
+inline constexpr uint8_t K_F6_REPLY_MAX_LEN = 40;
+
 inline constexpr uint16_t K_PULSE_CYCLE_PERIOD =
     550;  // maximum period of long low pulse cycle on yellow wire in ms. sets maximum delay of rx_tx_task looping.
           // Vista-20p pulse cycle is 330 ms but older panel such as 4140XMPT2 cycle is 525 ms.

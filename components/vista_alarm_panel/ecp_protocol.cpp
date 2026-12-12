@@ -962,20 +962,37 @@ void VistaECP::dispatch_ext_f6(uint32_t val, uint8_t header) {
   uint8_t n = 0;
   data[0] = header;
 
-  // Discard up to 3 leading mark bytes until the address nibble matches.
-  while ((data[0] & 0x0F) != static_cast<uint8_t>(val & 0x0F) && n < 3) {
-    rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
-    n++;
+  // Find the reply: an address byte whose low nibble is the polled address,
+  // followed by a plausible length.  Stray bytes ahead of it (mark pulses,
+  // or the tail of an earlier exchange) are skipped.  This used to give up
+  // after 3 and read on from wherever it was: four or more strays made a
+  // stray 00 the "address" and the next byte the length -- 236, 172, 108 --
+  // and the reply was logged garbled.  Now a match followed by an
+  // implausible length is taken as a stray, and the scan resumes from the
+  // length byte.  If no reply is found the bytes are left for the next read.
+  const uint8_t want = static_cast<uint8_t>(val & 0x0F);
+  uint8_t len = 0;
+  for (;;) {
+    while ((data[0] & 0x0F) != want) {
+      if (n >= K_MONITOR_F6_SYNC_MAX_SKIP ||
+          uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY)) != 1)
+        return;
+      n++;
+    }
+    rcvd_ext_pkt.payload[0] = data[0];  // candidate address byte
+
+    // Read the length byte.  On a short read data[0] still holds the
+    // address byte, which must not then be used as the body length.
+    if (uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(150)) != 1)
+      return;
+    len = data[0];
+    if (len > 0 && len <= K_F6_REPLY_MAX_LEN)
+      break;
+    if (++n >= K_MONITOR_F6_SYNC_MAX_SKIP)
+      return;
+    // data[0] now holds the bad length byte; test it as the next candidate.
   }
-
-  rcvd_ext_pkt.payload[0] = data[0];  // confirmed address byte
-
-  // Read the length byte, then the body.
-  rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(150));
-  if (rx_bytes != 1)
-    return;                           // On a short read data[0] still holds the address byte read above,
-                                      // which would then be used as the body length.
-  rcvd_ext_pkt.payload[1] = data[0];  // body length
+  rcvd_ext_pkt.payload[1] = static_cast<char>(len);  // body length
 
   this->get_packet(&rcvd_ext_pkt, data, 2, static_cast<int>(static_cast<uint8_t>(rcvd_ext_pkt.payload[1])),
                    vistabus_.ext_uart_num, pdMS_TO_TICKS(150), sizeof(data));
@@ -1049,14 +1066,34 @@ void VistaECP::dispatch_ext_f9(uint32_t val, uint8_t header) {
     // Command 0x53: capture the 5-byte reply body and forward to the application.
     this->get_packet(&rcvd_ext_pkt, data, 1, 5, vistabus_.ext_uart_num, pdMS_TO_TICKS(25), sizeof(data));
     xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));
+    return;
   }
 #ifdef DEBUG_LOG
-  else {
-    // Other commands: log the single-byte address for debug purposes.
-    rcvd_ext_pkt.size = 1;
-    xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));
-  }
+  // Other commands: log the single-byte address for debug purposes.
+  rcvd_ext_pkt.size = 1;
+  xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));
 #endif
+
+  // Zero-length frame ("F9 43 00"; val's low byte is 0).  The LRR's one-byte
+  // answer is followed by more bytes -- see K_LRR_ZERO_LEN_TAIL_FIRST_MS.
+  // Read them here, so they cannot misalign the next reader, and log them
+  // as LRR traffic: what they mean is not yet known.
+  if (static_cast<uint8_t>(val) == 0x00) {
+    ReceivedPacket tail{};
+    tail.type = 1;
+    tail.source = 0xF9;
+    int wait_ms = K_LRR_ZERO_LEN_TAIL_FIRST_MS;
+    uint8_t b = 0;
+    while (tail.size < K_LRR_ZERO_LEN_TAIL_MAX_BYTES &&
+           uart_read_bytes(vistabus_.ext_uart_num, &b, 1, pdMS_TO_TICKS(wait_ms)) == 1) {
+      tail.payload[tail.size++] = static_cast<char>(b);
+      wait_ms = K_UART_DELAY;
+    }
+#ifdef DEBUG_LOG
+    if (tail.size > 0)
+      xQueueSend(vistabus_.receiveQueue, &tail, pdMS_TO_TICKS(0));
+#endif
+  }
 }
 
 // 0xFA extension — zone-expander or RF data from the expansion bus (2400-series).
