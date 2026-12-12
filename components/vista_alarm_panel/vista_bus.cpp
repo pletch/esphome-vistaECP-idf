@@ -626,10 +626,12 @@ static uint8_t get_expander_address(uint8_t zone) {
 
 // Compute the bit mask for a zone within its expander's status/supervision byte.
 //
-// V20P:   zones 9–16 map as (zone & 7) → 1 << (8 - z).  This produces the byte
-//         layout 15|14|13|12|11|10|9|16 (bit 7 = zone 9, ..., bit 1 = zone 15);
-//         zone 16 (z=0) shifts to 1 << 8 and truncates to 0 — that zone is
-//         reported via lcbuf[2] = 0x01 in the F1 response, not via this byte.
+// V20P:   each 8-zone block maps linearly, first zone at bit 7:
+//         bit 7 = zone 9, ..., bit 1 = zone 15, bit 0 = zone 16 (and likewise
+//         17–24, ..., 41–48).  0x80 >> ((zone - 1) & 7) gives that directly.
+//         An earlier 1 << (8 - (zone & 7)) form shifted the last zone of each
+//         block (16, 24, 32, 40, 48) to 1 << 8, which truncated to 0, so those
+//         zones never appeared in the F7 supervision reply.
 // SE:     zones 10–17 on the single fixed expander, zone 10 at bit 7, zone 17
 //         at bit 0 (linear left-to-right by zone number).
 static uint8_t get_zone_bit(uint8_t zone, bool legacy_protocol) {
@@ -637,8 +639,17 @@ static uint8_t get_zone_bit(uint8_t zone, bool legacy_protocol) {
     const uint8_t offset = static_cast<uint8_t>((zone - 10) & 0x07);
     return static_cast<uint8_t>(1u << (7 - offset));
   }
-  const uint8_t z = static_cast<uint8_t>(zone & 0x07);
-  return static_cast<uint8_t>(1u << (8u - z));
+  return static_cast<uint8_t>(0x80u >> ((zone - 1u) & 0x07u));
+}
+
+// Expander address for a zone under the active protocol, or 0 if the zone is
+// outside what an emulated expander can carry (9–48 on V20P, 10–17 on the
+// legacy SE single expander).  Address 0 is the default RF receiver address,
+// so it must never be used for an expander.
+static uint8_t expander_address_for(uint8_t zone, bool legacy_protocol) {
+  if (legacy_protocol)
+    return (zone >= 10 && zone <= 17) ? 1 : 0;
+  return get_expander_address(zone);
 }
 
 // Linear search through the emulated_expanders vector for the given address.
@@ -681,12 +692,9 @@ void VistaBus::request_f1_(uint8_t address) {
 // Update the open/closed status bit for a zone on its expander and enqueue a
 // DeviceMsg so the rx_tx_task will request an F1 poll slot.
 void VistaBus::set_zone_status_bit(uint8_t zone, bool open) {
-  uint8_t address = 0;
-  if (!vprotocol_->legacy_protocol) {
-    address = get_expander_address(zone);
-  } else {
-    address = 1;  // legacy SE protocol uses a fixed expander address
-  }
+  const uint8_t address = expander_address_for(zone, vprotocol_->legacy_protocol);
+  if (address == 0)
+    return;  // not an expander zone; add_emulated_expander already warned
 
   EmulatedExpander *expander = get_expander(address);
   if (expander != nullptr) {
@@ -733,11 +741,11 @@ void VistaBus::send_rf_msg(uint32_t serial, uint8_t msg) {
 // vector.  The supervision bit for this zone is cleared (EOL OK / supervised)
 // in either case, marking the zone as enrolled.
 void VistaBus::add_emulated_expander(uint8_t zone) {
-  uint8_t address = 0;
-  if (!vprotocol_->legacy_protocol) {
-    address = get_expander_address(zone);
-  } else {
-    address = 1;
+  const uint8_t address = expander_address_for(zone, vprotocol_->legacy_protocol);
+  if (address == 0) {
+    ESP_LOGE(TAG, "Zone %d cannot be an emulated expander zone (%s); not emulating it.", zone,
+             vprotocol_->legacy_protocol ? "SE expander carries zones 10-17" : "expanders carry zones 9-48");
+    return;
   }
 
   const uint8_t bit = get_zone_bit(zone, vprotocol_->legacy_protocol);

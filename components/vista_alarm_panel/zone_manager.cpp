@@ -736,9 +736,12 @@ void ZoneManager::send_emulated_fault(uint8_t zone_number, bool fault, VistaBus 
 
   if (serial != 0) {
     const uint8_t mask = rfloop_to_mask(loop);
-    // fault=true:  set the loop bit  (0x80 | mask)
-    // fault=false: clear the loop bit (0x80 & mask)
-    const uint8_t msg = fault ? static_cast<uint8_t>(0x80 | mask) : static_cast<uint8_t>(0x80 & mask);
+    // fault=true sets only this zone's loop bit; fault=false clears it.  The
+    // message must not carry 0x80 as a constant: 0x80 is loop 1's own bit, so
+    // an earlier (0x80 | mask) / (0x80 & mask) form faulted loop 1 alongside
+    // loops 2-4 and never restored a loop-1 zone.  Same encoding as the
+    // heartbeat path.
+    const uint8_t msg = fault ? mask : 0;
     ESP_LOGI(TAG, "Emulated RF zone %d fault:%d  serial:%" PRIu32, zone_number, fault, serial);
     bus.send_rf_msg(serial, msg);
   } else {
