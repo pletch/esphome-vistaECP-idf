@@ -23,6 +23,7 @@
 
 #include "vista_alarm.h"
 #include "constants.h"
+#include "loop_publisher.h"
 #include "panel_text.h"
 //#include "esp_log.h"
 #include "esp_timer.h"
@@ -108,6 +109,10 @@ VistaESPHome::VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int 
 void VistaESPHome::setup() {
   ESP_LOGD(TAG, "Setup start — free heap: %" PRIu32, esp_get_free_heap_size());
 
+  // Every sensor exists by now; size the publish queue before anything is
+  // published, including the initial states below.
+  LoopPublisher::start();
+
   // ESPHome main-loop update interval (connection watchdog).
   set_update_interval(5000);
 
@@ -191,7 +196,6 @@ void VistaESPHome::setup() {
   cfg.cmd = &cmd_;
   cfg.lrr_sensor = lrr_sensor_;
   cfg.rf_sensor = rf_sensor_;
-  cfg.chksum_fail_sensor = chksum_fail_sensor_;
   cfg.rtc = this;  // VistaESPHome IS-A RealTimeClock
   cfg.ttl = ttl_;
 
@@ -209,6 +213,22 @@ void VistaESPHome::setup() {
   // calls are now safe to honor.
   ready_ = true;
   ESP_LOGD(TAG, "Setup complete — free heap: %" PRIu32, esp_get_free_heap_size());
+}
+
+// State decoded on the bus tasks is published here, on the main loop.  The
+// tasks wake the loop when they record a value, so this runs promptly.
+void VistaESPHome::loop() {
+  LoopPublisher::drain();
+
+  if (chksum_fail_sensor_ != nullptr && dispatcher_ != nullptr) {
+    const uint32_t failures = dispatcher_->chksum_failures();
+    if (failures != chksum_last_reported_) {
+      chksum_last_reported_ = failures;
+      char buf[12];
+      snprintf(buf, sizeof(buf), "%" PRIu32, failures);
+      chksum_fail_sensor_->publish_state(buf);
+    }
+  }
 }
 
 void VistaESPHome::update() {
@@ -362,9 +382,9 @@ void VistaESPHome::process_receive_queue_(void * /*args*/) {
 //
 // Dedicated FreeRTOS task (priority 8) that drains rf_direct_queue and
 // calls ZoneManager::on_rf_direct() immediately when CC1101Receiver posts
-// a valid, non-heartbeat RF packet.  This publishes zone state to Home
-// Assistant without waiting for the panel's F1 poll → FA/FB round-trip,
-// reducing sensor event latency from 50–500 ms to < 5 ms.
+// a valid, non-heartbeat RF packet.  The zone state it records wakes the
+// main loop, which publishes it to Home Assistant without waiting for the
+// panel's F1 poll → FA/FB round-trip (50–500 ms).
 //
 // Zone state is still updated via the ECP path (on_rf_zone_packet) for
 // panel consistency; the timestamp guard inside ZoneManager suppresses the

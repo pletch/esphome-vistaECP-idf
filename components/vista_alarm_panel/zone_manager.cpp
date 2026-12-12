@@ -44,6 +44,10 @@ int8_t ZoneManager::fetch_rssi(uint32_t serial) const {
 
 // RAII mutex guard — takes the semaphore on construction, gives on destruction.
 // Handles all early-return paths in methods that access zones_.
+//
+// Publishing a zone under this lock is safe: process() only records the value
+// for the main loop (loop_publisher.h), so no automation can run here and
+// re-enter the component while the lock is held.
 struct ZoneMutexGuard {
   SemaphoreHandle_t sem;
   explicit ZoneMutexGuard(SemaphoreHandle_t s) : sem(s) { xSemaphoreTake(sem, portMAX_DELAY); }

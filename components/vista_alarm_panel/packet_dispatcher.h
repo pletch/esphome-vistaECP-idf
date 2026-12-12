@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "vista_bus.h"
 #include "zone_manager.h"
 #include "partition_manager.h"
@@ -53,7 +55,6 @@ class PacketDispatcher {
     CommandWriter *cmd{nullptr};
     VistaEcpTextSensor *lrr_sensor{nullptr};
     VistaEcpTextSensor *rf_sensor{nullptr};
-    text_sensor::TextSensor *chksum_fail_sensor{nullptr};
     time::RealTimeClock *rtc{nullptr};
     int64_t ttl{0};
   };
@@ -64,6 +65,9 @@ class PacketDispatcher {
   // collaborator.  Blocks internally in VistaBus::read_packet() until
   // a packet or timeout occurs.
   void dispatch_one();
+
+  // Any task: checksum failures counted so far.
+  uint32_t chksum_failures() const { return chksum_failures_.load(); }
 
  private:
   // -------------------------------------------------------------------
@@ -137,8 +141,8 @@ class PacketDispatcher {
   // source for the log line.
   void note_chksum_failure_(const char *what);
 
-  uint32_t chksum_failures_{0};
-  uint32_t chksum_last_reported_{0};
+  // Written by pRQtask, read by the main loop, which publishes it.
+  std::atomic<uint32_t> chksum_failures_{0};
 
   // Legacy SE multi-packet assembly state.
   uint8_t legacy_packet_index_{0};

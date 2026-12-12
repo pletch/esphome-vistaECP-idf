@@ -12,6 +12,8 @@
 #include <string>
 
 namespace esphome::alarm_panel {
+// process() may be called from any task.  The value is published to Home
+// Assistant later, on the ESPHome main loop (see loop_publisher.h).
 class VistaEcpBinarySensor {
  public:
   virtual void process(bool triggered) = 0;

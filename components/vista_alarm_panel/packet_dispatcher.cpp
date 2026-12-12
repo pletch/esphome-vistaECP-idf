@@ -144,14 +144,6 @@ void PacketDispatcher::dispatch_one() {
       }
     }
   }
-
-  // Publish updated failure count to the diagnostic sensor if it changed.
-  if (cfg_.chksum_fail_sensor != nullptr && chksum_failures_ != chksum_last_reported_) {
-    chksum_last_reported_ = chksum_failures_;
-    char buf[12];
-    snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(chksum_failures_));
-    cfg_.chksum_fail_sensor->publish_state(buf);
-  }
 }
 
 // Count a checksum failure, or log and discard it if the device has not

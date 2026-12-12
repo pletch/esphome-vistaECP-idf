@@ -9,16 +9,31 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "../loop_publisher.h"
 #include "../vista_alarm.h"
 
 namespace esphome::alarm_panel {
 
-class VistaTextSensor : public text_sensor::TextSensor, public VistaEcpTextSensor, public Parented<VistaESPHome> {
+class VistaTextSensor : public text_sensor::TextSensor,
+                        public VistaEcpTextSensor,
+                        public DeferredEntity,
+                        public Parented<VistaESPHome> {
  public:
+  // Any task: record the text; it is published on the main loop.
   void process(const std::string &text) override;
 
  protected:
+  void deliver_() override;
+
+  // Texts recorded since the last delivery, oldest first.  If more arrive
+  // than MAX_PENDING, the oldest are dropped: the latest always survives.
+  static constexpr size_t MAX_PENDING = 8;
+  // A vector, not a deque: an empty std::deque still allocates ~512 bytes.
+  std::vector<std::string> pending_;
 };
 
 }  // namespace esphome::alarm_panel

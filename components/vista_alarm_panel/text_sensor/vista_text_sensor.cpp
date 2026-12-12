@@ -9,8 +9,31 @@
 
 #include "vista_text_sensor.h"
 
+#include <mutex>
+
 namespace esphome::alarm_panel {
 
-void VistaTextSensor::process(const std::string &text) { this->publish_state(text); }
+// One lock for every Vista text sensor's pending list; see the binary sensor.
+static std::mutex pending_mutex;
+
+void VistaTextSensor::process(const std::string &text) {
+  {
+    std::lock_guard<std::mutex> lock(pending_mutex);
+    if (pending_.size() >= MAX_PENDING)
+      pending_.erase(pending_.begin());
+    pending_.push_back(text);
+  }
+  this->mark_pending_();
+}
+
+void VistaTextSensor::deliver_() {
+  std::vector<std::string> texts;
+  {
+    std::lock_guard<std::mutex> lock(pending_mutex);
+    texts.swap(pending_);
+  }
+  for (const auto &text : texts)
+    this->publish_state(text);
+}
 
 }  // namespace esphome::alarm_panel

@@ -207,8 +207,9 @@ inline constexpr int64_t K_DEVICE_MSG_MAX_WAIT_US = 20LL * 1000 * 1000;
 inline constexpr uint16_t K_RF_DIRECT_QUEUE_DEPTH = 8;  // CC1101 → HA fast path
 
 // --- FreeRTOS task stack sizes (bytes) --------------------------------------
-inline constexpr uint16_t K_RF_DIRECT_TASK_STACK_SIZE = 4096;   // ZoneManager publish chain
-inline constexpr uint16_t K_PROCESS_RX_TASK_STACK_SIZE = 4096;  // PacketDispatcher dispatch chain
+// Publishing (and so user automations) runs on the main loop, not these tasks.
+inline constexpr uint16_t K_RF_DIRECT_TASK_STACK_SIZE = 4096;   // ZoneManager decode
+inline constexpr uint16_t K_PROCESS_RX_TASK_STACK_SIZE = 4096;  // PacketDispatcher decode
 inline constexpr uint16_t K_CC1101_RX_TASK_STACK_SIZE = 5120;   // RMT decode + Honeywell parser
 
 // --- CC1101 receiver health watchdog ----------------------------------------

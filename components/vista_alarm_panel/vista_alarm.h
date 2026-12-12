@@ -189,6 +189,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
 
   float get_setup_priority() const override { return setup_priority::LATE; }
   void setup() override;
+  void loop() override;
   void update() override;
   void dump_config() override;
   void stop();
@@ -418,6 +419,7 @@ class VistaESPHome : public api::CustomAPIDevice, public time::RealTimeClock {
   VistaEcpTextSensor *lrr_sensor_{nullptr};
   VistaEcpTextSensor *rf_sensor_{nullptr};
   text_sensor::TextSensor *chksum_fail_sensor_{nullptr};
+  uint32_t chksum_last_reported_{0};
 
   // -------------------------------------------------------------------
   // Configuration state set before setup()
