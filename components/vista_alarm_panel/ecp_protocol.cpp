@@ -597,6 +597,11 @@ void VistaECP::dispatch_f8() {
         f8_ok = valid_chksum(received_packet.payload, 0, rx_bytes + 3);
       }
       if (f8_ok) {
+        // Tagged only once the checksum passes, so the dispatcher can act
+        // on the body (the zone-status record) without re-validating it.
+        // A failed frame keeps source 0 and is logged, as before.
+        received_packet.source = 0xF8;
+
         // Forward to monitor task for expansion-bus correlation.
         uint32_t val = 0xF8 << 8 | received_packet.payload[1];
         if (vistabus_.monitor_rx_task_Handle != nullptr)
@@ -1029,6 +1034,9 @@ void VistaECP::dispatch_ext_f8(uint32_t val, uint8_t header) {
   }
 
 #ifdef DEBUG_LOG
+  // Logged as RIS: the reply comes from the device the F8 table is sent to.
+  // One byte, so PacketDispatcher::handle_f8_status_() ignores it.
+  rcvd_ext_pkt.source = 0xF8;
   rcvd_ext_pkt.payload[0] = data[0];
   rcvd_ext_pkt.size = 1;
   xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));

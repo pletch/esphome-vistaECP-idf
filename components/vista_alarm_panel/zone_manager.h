@@ -294,6 +294,18 @@ class ZoneManager {
   // for flood and fire.  Takes zone_mutex_.
   void set_alarm_counts_as_open(bool on);
 
+  // Set once the panel is seen pushing complete fault maps (F8 record 03).
+  // refresh() then stops clearing open zones on the Ready light: with a
+  // complete map there is nothing stale to clear, and Ready says nothing
+  // about 24-hour zones -- the panel stayed Ready through a fire alarm.
+  void set_faults_pushed(bool on);
+
+  // Publish the combined zone-status string now if it has changed, rather
+  // than waiting for the next refresh() on an F7.  For callers that change
+  // several zones at once from outside the F7 path (AUI / pushed fault
+  // lists).  Takes zone_mutex_.
+  void publish_zone_status();
+
   // True if any registered zone is a physical RF sensor (rfserial != 0
   // and not emulated).  Used to decide whether the CC1101 packet-absence
   // watchdog should be active — pointless if no physical sensors exist.
@@ -368,6 +380,9 @@ class ZoneManager {
 
   // See set_alarm_counts_as_open().
   bool alarm_counts_as_open_{false};
+
+  // See set_faults_pushed().
+  bool faults_pushed_{false};
 
   // Mutex serialising access to zones_ between rf_direct_task and
   // processReceiveQueue.  Created in the constructor; must be taken

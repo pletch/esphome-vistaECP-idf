@@ -93,9 +93,6 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
 
 void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones, time::RealTimeClock *rtc,
                                VistaBus &bus) {
-  if (device_.address == 0)
-    return;
-
   // payload[1], [7] and [8] are read below before any other length
   // check, so reject short frames up front.
   //
@@ -123,7 +120,7 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
     // was lost when this handling moved out of the monolith into the
     // manager classes: the detection below survived, the call did not.
     //
-    // payload[22] distinguishes fault (0x06) from all-clear (0x01),
+    // payload[22] distinguishes all-clear (0x01) from fault (0x06) or alarm (0x04),
     // and the two are answered differently.
     //
     // 0x01 needs no query: "every zone is clear" is the complete
@@ -131,7 +128,7 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
     // asking the panel to repeat itself.  0xFE is the all-clear marker
     // process_zone_faults() already documents.
     //
-    // 0x06 carries no list, so the list has to be asked for.
+    // 0x06 and 0x04 carry no list, so the list has to be asked for.
     // get_zone_faults() self-throttles on request_.pending -- cleared
     // by a response, or by tick() after 6 s -- so a burst of fault
     // broadcasts still produces one query.
@@ -140,18 +137,52 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
         static_cast<uint8_t>(payload[1]) == 0x16 && size > k_broadcast_type_index) {
       const uint8_t kind = static_cast<uint8_t>(payload[k_broadcast_type_index]);
       if (kind == 0x01) {
+        // Honored whatever else is configured -- with no AUI address of
+        // our own, and while the panel pushes zone status -- because it
+        // costs no bus write and is the panel's own word that nothing is
+        // faulted.  It is also what corrects a missed record 03: a
+        // dropped "zone cleared" frame would otherwise leave the zone
+        // held open by the keep-alive below until the next push.  (Zones
+        // with a direct radio path are left to it, as for any list.)
         ESP_LOGD(TAG, "AUI zone-fault broadcast: all zones clear.");
         const char all_clear[2] = {static_cast<char>(0xFE), '\0'};
         process_zone_faults_(all_clear, zones);
         // Any query still outstanding is moot now.
         request_.pending = false;
-      } else if (kind == 0x06) {
-        ESP_LOGD(TAG, "AUI zone-fault broadcast: fault; querying list.");
-        get_zone_faults_(bus);
+        memset(push_mask_, 0, sizeof(push_mask_));
+      } else if (status_push_seen_) {
+        // Pushed status is the fault source now, and it arrives only on a
+        // change.  ZoneManager::refresh() expires an open zone after the
+        // TTL unless something re-reports it -- the role the 15 s query
+        // played -- so the panel's own repeating fault broadcast (every
+        // ~10 s while anything is faulted) re-reports the pushed faults.
+        for (uint8_t z = 1; z <= 128; z++) {
+          if ((push_mask_[(z - 1) / 32] >> ((z - 1) % 32)) & 0x01u)
+            zones.touch_zone_time(z);
+        }
+      } else {
+        // 0x06 is a plain fault; 0x04 came with "ALARM 08 FLOOD" and
+        // lasted the whole alarm.  Querying only on 0x06 left the flood
+        // zone unreported for the alarm's duration, while the panel's
+        // touchscreens, which asked, were told "8" every time.  Anything
+        // other than all-clear means some zone is not clear, so ask.
+        // The query self-throttles, so an unexpected kind costs at most
+        // one query per K_AUI_ZONE_QUERY_MIN_INTERVAL_US.
+        if (device_.address != 0) {
+          ESP_LOGD(TAG, "AUI zone-fault broadcast: kind 0x%02X; querying list.", kind);
+          get_zone_faults_(bus);
+        }
       }
     }
     return;
   }
+
+  // Everything below is a reply, matched to us by target address.  With
+  // no AUI address there are none of ours -- and an unrecognized target
+  // decodes to 0, which would match -- so stop here.  The broadcast
+  // above is still handled without one.
+  if (device_.address == 0)
+    return;
 
   // --- Decode the packet header to get type-sum and data length ---
 
@@ -238,8 +269,13 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
   // request with the same header, carrying text such as
   // "P1 12/10 09:17PM R441 U000".  Parsed as a zone list, every log
   // entry drove a different set of zones open and closed the rest.
+  //
+  // Once the panel pushes zone status, a reply to a query sent before the
+  // switch is dropped: the AUI list keeps an alarmed zone listed until the
+  // alarm is reset, so it would reopen a zone the push had already closed.
   if ((sum == 23 || sum == 4) && target == device_.address) {
-    process_zone_faults_(f2data, zones);
+    if (!status_push_seen_)
+      process_zone_faults_(f2data, zones);
     request_.pending = false;
   }
 }
@@ -250,6 +286,61 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
 
 void AUIManager::request_time_sync(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc) {
   set_panel_time_(bus, in_program_mode, rtc);
+}
+
+// ---------------------------------------------------------------------------
+// Pushed zone status (F8 record 03)
+// ---------------------------------------------------------------------------
+
+// The panel keeps a status table for Remote Interactive Services (RIS,
+// i.e. Total Connect) on ECP address 25 -- answered by the cellular/IP
+// communicator when one is fitted -- and sends it record by record over F8
+// on every change.  Whether a VISTA-20P sends it depends on its revision:
+// below 9.12 there is no RIS; on 9.12 and 9.18 the second entry of data
+// field *91 switches it (2 on, 0 off -- confirmed to stop F8 on 9.18);
+// from revision 10 it is always on, whatever *91 holds.  It depends on
+// neither an AUI nor an active Total Connect subscription: on a rev 10
+// panel with no subscription it kept arriving with every AUI disabled in
+// *189, and upstream logs show it with nothing at address 25
+// acknowledging it.  Record 03 is the zone
+// fault map, confirmed for zones 8 (hardwired), 9, 12 and 13.
+//
+// Why it replaces the AUI query rather than joining it:
+//
+//   - It is the physical state.  In an alarm the AUI list keeps the zone
+//     until the alarm is reset at the keypad; record 03 cleared zone 8
+//     the moment the flood sensor restored, 14 s earlier.  Fed both, a
+//     late AUI reply would reopen a zone the push had just closed.
+//   - It costs no bus writes.  The query holds the one outgoing slot for
+//     a whole poll cycle, which is what starves the RF relay.
+//   - It is faster: no broadcast, query and poll round trip.
+//
+// It needs a device at address 25 to answer the panel, so it is absent on
+// systems without one; there the AUI query carries on as before.
+void AUIManager::on_zone_status_push(const uint8_t *bitmap, int nbytes, ZoneManager &zones) {
+  uint32_t mask[4] = {0, 0, 0, 0};
+  for (int n = 0; n < nbytes; n++) {
+    for (int b = 0; b < 8; b++) {
+      const int z = 8 * n + b + 1;
+      if (z > 128)
+        break;
+      if ((bitmap[n] >> b) & 0x01u)
+        mask[(z - 1) / 32] |= (1u << ((z - 1) % 32));
+    }
+  }
+
+  if (!status_push_seen_) {
+    ESP_LOGI(TAG, "Panel is pushing zone status (F8 record 03); AUI zone-fault queries disabled.");
+    status_push_seen_ = true;
+    request_.pending = false;
+    // A physical fault source now exists, so F7 alarms go back to being
+    // only alarms.
+    zones.set_alarm_counts_as_open(false);
+    zones.set_faults_pushed(true);
+  }
+
+  memcpy(push_mask_, mask, sizeof(push_mask_));
+  apply_zone_fault_masks_(mask, zones);
 }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +591,10 @@ void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zo
       zones.touch_zone_time(z);
     zones.set_zone_open(z, faulted);
   }
+
+  // Keep the combined Zone Status sensor in step with the per-zone ones;
+  // otherwise it lags until the next F7 refresh (about 3 s in testing).
+  zones.publish_zone_status();
 }
 
 // ---------------------------------------------------------------------------

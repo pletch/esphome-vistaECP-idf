@@ -110,6 +110,10 @@ class PacketDispatcher {
   // -------------------------------------------------------------------
   void handle_lrr_packet_(const char *payload, int size);
 
+  // F8 status table handler: decodes record 03 (zone fault map) and hands
+  // it to AUIManager::on_zone_status_push().  See the definition.
+  void handle_f8_status_(const char *payload, int size);
+
   // -------------------------------------------------------------------
   // Packet logging
   //

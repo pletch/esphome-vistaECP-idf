@@ -111,6 +111,9 @@ void PacketDispatcher::dispatch_one() {
       // AUI (Advanced User Interface) packet.
       if (cfg_.aui != nullptr && cfg_.zones != nullptr)
         cfg_.aui->on_f2_packet_with_bus(payload, size, *cfg_.zones, cfg_.rtc, bus_);
+    } else if (src == 0xF8) {
+      // Status table pushed to the device at address 25.
+      handle_f8_status_(payload, size);
     } else if (src == 0xF9) {
       // LRR (Long-Range Radio) / Contact-ID event.
       handle_lrr_packet_(payload, size);
@@ -355,6 +358,39 @@ bool PacketDispatcher::assemble_legacy_se_(const char *payload, int size) {
 //   [12] — data low nibble (zone/user)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// F8 status table
+//
+// The panel sends a table to the device at ECP address 25, one record per
+// frame, whenever something in it changes (and in full after an AC power
+// event).  Only record 03, the zone fault map, is used:
+//
+//   F8 <addr> 10 5A 00 03 0A 0A <b0> .. <b9> <chk>
+//
+// Data byte n, bit b is zone 8n + b + 1.  Seen in the logs: 80 in b0 for
+// zone 8, and 01 / 08 / 10 in b1 for zones 9 / 12 / 13.  The top two bits
+// of <addr> are a sequence field.
+//
+// Other records are left alone until their meaning is pinned down.  Record
+// 08 byte 11 tracks AC power (01 lost, 00 restored), and the 28-byte
+// "5A 03" frame looks like the alarm view -- its own zone map stays set
+// until the alarm is reset, and a byte reads 03 in alarm, 02 once
+// silenced, 00 when clear.
+// ---------------------------------------------------------------------------
+
+void PacketDispatcher::handle_f8_status_(const char *payload, int size) {
+  constexpr int k_record03_size = 19;  // F8, addr, len, 16-byte body
+  constexpr int k_bitmap_offset = 8;
+  constexpr int k_bitmap_len = 10;
+  if (size != k_record03_size || static_cast<uint8_t>(payload[2]) != 0x10 || static_cast<uint8_t>(payload[3]) != 0x5A ||
+      payload[4] != 0x00 || payload[5] != 0x03)
+    return;
+
+  if (cfg_.aui != nullptr && cfg_.zones != nullptr)
+    cfg_.aui->on_zone_status_push(reinterpret_cast<const uint8_t *>(&payload[k_bitmap_offset]), k_bitmap_len,
+                                  *cfg_.zones);
+}
+
 void PacketDispatcher::handle_lrr_packet_(const char *payload, int size) {
   if (size < 13)
     return;
@@ -430,6 +466,10 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
   switch (source) {
     case PacketType::UNSPECIFIED:
       snprintf(device, sizeof(device), "EXT");
+      break;
+    case PacketType::STATUS_TABLE:
+      // F8 traffic to address 25: the RIS (Total Connect) status table.
+      snprintf(device, sizeof(device), "RIS");
       break;
     case PacketType::CHKSUM_FAIL:
       snprintf(device, sizeof(device), "CHK");

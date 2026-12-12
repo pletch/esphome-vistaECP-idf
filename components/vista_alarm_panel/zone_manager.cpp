@@ -132,6 +132,11 @@ void ZoneManager::set_alarm_counts_as_open(bool on) {
   }
 }
 
+void ZoneManager::publish_zone_status() {
+  ZoneMutexGuard guard(zone_mutex_);
+  publish_zone_status_if_changed_();
+}
+
 // Caller must hold zone_mutex_.
 void ZoneManager::publish_zone_status_if_changed_() {
   std::string status_msg = build_zone_status_string_locked_();
@@ -362,6 +367,11 @@ void ZoneManager::set_zone_lowbat(uint8_t zone_number, bool low) {
     return;
   z->rflowbat = low;
   publish_zone_(z);
+}
+
+void ZoneManager::set_faults_pushed(bool on) {
+  ZoneMutexGuard guard(zone_mutex_);
+  faults_pushed_ = on;
 }
 
 // ---------------------------------------------------------------------------
@@ -725,8 +735,14 @@ void ZoneManager::refresh(const LightStates &partition_lights, int64_t ttl) {
 
     // --- State reconciliation against panel light flags ---
 
-    // If the panel reports ready, any open (non-bypassed) zone is stale.
-    if (!z.bypass && z.open && partition_lights.ready) {
+    // If the panel reports ready, an open (non-bypassed) zone that F7 put
+    // there is stale.  Not one with a live source of its own -- a direct
+    // path (CC1101 or emulated), or the panel's pushed fault map -- which
+    // reports its own restore: Ready says nothing about 24-hour zones, and
+    // the panel stayed Ready through a fire alarm, so this cleared an
+    // emulated smoke zone 5 s into the fire while it was still faulted.
+    const bool live_source = z.last_direct_time != 0 || faults_pushed_;
+    if (!live_source && !z.bypass && z.open && partition_lights.ready) {
       ESP_LOGE(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
       z.open = false;
       z.check = false;

@@ -104,6 +104,14 @@ class AUIManager {
   // original AUIset_panel_time() service.
   void request_time_sync(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc);
 
+  // Apply a zone-fault bitmap the panel pushed unprompted -- record 03 of
+  // its F8 status table (see PacketDispatcher::handle_f8_status_).  Byte n,
+  // bit b is zone 8n + b + 1.  Works with or without an AUI address.
+  //
+  // The first one switches zone faults over to this source for good: AUI
+  // fault queries stop.  See the definition for why the two must not mix.
+  void on_zone_status_push(const uint8_t *bitmap, int nbytes, ZoneManager &zones);
+
   // -------------------------------------------------------------------
   // Accessors
   // -------------------------------------------------------------------
@@ -173,6 +181,14 @@ class AUIManager {
   AUIDevice device_;    // address, sequence1, sequence2
   PanelClock clock_;    // next_sync timestamp, auto_sync flag
   AUIRequest request_;  // pending flag, issue timestamp
+
+  // Set by the first on_zone_status_push(); from then on the pushed
+  // bitmap is the only zone-fault source and get_zone_faults_() is a no-op.
+  bool status_push_seen_{false};
+
+  // The last pushed fault map, zones 1-32 .. 97-128.  Re-touched on each
+  // fault broadcast so those zones do not hit the TTL between pushes.
+  uint32_t push_mask_[4]{0, 0, 0, 0};
 };
 
 }  // namespace esphome::alarm_panel

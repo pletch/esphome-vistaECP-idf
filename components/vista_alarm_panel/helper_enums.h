@@ -40,6 +40,7 @@ enum class PacketType : uint8_t {
   AUI = 0xF2,
   KEYPAD_ACK = 0xF6,
   KEYPAD = 0xF7,
+  STATUS_TABLE = 0xF8,  // F8 status table pushed to the device at address 25
   LONG_RANGE_RADIO = 0xF9,
   EXPANDER = 0xFA,
   RF_RECEIVER = 0xFB
