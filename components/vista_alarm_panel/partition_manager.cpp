@@ -598,9 +598,9 @@ void PartitionManager::update_display_lines_(size_t kpi, const StatusFlags &flag
   }
 
   if (text_sensors_[kpi].line1 != nullptr)
-    text_sensors_[kpi].line1->process(p1);
+    text_sensors_[kpi].line1->process_if_changed(p1);
   if (text_sensors_[kpi].line2 != nullptr)
-    text_sensors_[kpi].line2->process(p2);
+    text_sensors_[kpi].line2->process_if_changed(p2);
 }
 
 // ---------------------------------------------------------------------------

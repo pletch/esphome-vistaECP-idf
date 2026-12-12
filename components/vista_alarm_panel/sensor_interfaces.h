@@ -23,6 +23,10 @@ class VistaEcpBinarySensor {
 class VistaEcpTextSensor {
  public:
   virtual void process(const std::string &text) = 0;
+  // As process(), but does nothing if text is the value last recorded.  For
+  // state-like texts re-sent on every F7 (zone status, display lines); not
+  // for event logs, where a repeat is a new event.
+  virtual void process_if_changed(const std::string &text) = 0;
   virtual ~VistaEcpTextSensor() = default;
 };
 

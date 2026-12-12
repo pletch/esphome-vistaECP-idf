@@ -94,17 +94,11 @@ static uint8_t rfloop_to_mask(uint8_t rfloop) {
 // Text sensor format: [B|A|""][T|O|C][L|""]
 //   B = bypassed, A = alarm, T = trouble/check, O = open, C = closed, L = low battery
 // Binary sensor: true when zone is open OR in check/trouble state.
-// Publishes unconditionally, on every call.  Do NOT add a "only publish on
-// change" cache here: refresh() calls this for every active zone on every
-// F7, and that periodic re-assertion is the resync heartbeat that lets a
-// divergence between Home Assistant and this device self-correct within
-// one F7 cycle.  Suppressing unchanged publishes means a divergence
-// instead persists until the zone next actually changes state, which for
-// a rarely-opened door can be days.  The cost it would save is small —
-// the panel emits an F7 roughly every 10 s, so a 20-zone install is about
-// 2 publishes/second, not the per-zone-per-250 ms rate it may appear to be.
-// Compare PartitionManager's 300 s force_refresh, which exists for the
-// same reason on the partition sensors.
+// refresh() calls this for every active zone on every F7.  Only changes
+// reach Home Assistant: ESPHome's binary sensor drops a state equal to its
+// current one, and the text sensor is sent through process_if_changed().
+// Re-sending unchanged values did not resync anything -- the binary sensor
+// discarded them, and the API sends every entity's state on reconnect.
 void ZoneManager::publish_zone_(Zone *zt) {
   if (zt->text_sensor != nullptr) {
     // Fault/open/closed status character
@@ -115,7 +109,7 @@ void ZoneManager::publish_zone_(Zone *zt) {
     const char *lb = (zt->rflowbat || zt->panel_lowbat) ? "L" : "";
 
     std::string msg = std::string(prefix) + zs + lb;
-    zt->text_sensor->process(msg);
+    zt->text_sensor->process_if_changed(msg);
   }
 
   if (zt->binary_sensor != nullptr)

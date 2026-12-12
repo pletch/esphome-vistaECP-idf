@@ -25,6 +25,7 @@ class VistaTextSensor : public text_sensor::TextSensor,
  public:
   // Any task: record the text; it is published on the main loop.
   void process(const std::string &text) override;
+  void process_if_changed(const std::string &text) override;
 
  protected:
   void deliver_() override;
@@ -34,6 +35,9 @@ class VistaTextSensor : public text_sensor::TextSensor,
   static constexpr size_t MAX_PENDING = 8;
   // A vector, not a deque: an empty std::deque still allocates ~512 bytes.
   std::vector<std::string> pending_;
+  // The value most recently recorded by process(), for process_if_changed().
+  std::string last_recorded_;
+  bool has_recorded_{false};
 };
 
 }  // namespace esphome::alarm_panel

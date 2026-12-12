@@ -22,8 +22,19 @@ void VistaTextSensor::process(const std::string &text) {
     if (pending_.size() >= MAX_PENDING)
       pending_.erase(pending_.begin());
     pending_.push_back(text);
+    last_recorded_ = text;
+    has_recorded_ = true;
   }
   this->mark_pending_();
+}
+
+void VistaTextSensor::process_if_changed(const std::string &text) {
+  {
+    std::lock_guard<std::mutex> lock(pending_mutex);
+    if (has_recorded_ && text == last_recorded_)
+      return;
+  }
+  this->process(text);
 }
 
 void VistaTextSensor::deliver_() {
