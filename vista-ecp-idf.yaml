@@ -107,7 +107,7 @@ logger:
   level: DEBUG
   logs:
     vista-alarm: DEBUG  # Set this as desired to suppress/enable verbosity of log messages for vista-alarm component.
-    #vista-aui-poll: INFO  # Uncomment to hide the routine touchscreen poll lines that debug_logging decodes.
+    vista-aui-poll: INFO  # Hides the routine touchscreen poll lines that debug_logging decodes.  Set to DEBUG to show them.
 
 safe_mode:
 
