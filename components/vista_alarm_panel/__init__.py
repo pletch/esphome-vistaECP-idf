@@ -318,6 +318,14 @@ async def _time_source(config):
     return None
 
 
+def _require_rmt_driver():
+    # ESPHome leaves esp_driver_rmt out of the build unless a component asks
+    # for it.  Under IDF 5.x the legacy "driver" component still dragged it in
+    # through its REQUIRES, which hid this; IDF 6 dropped that, so without the
+    # request driver/rmt_rx.h is not on the include path.
+    esp32.include_builtin_idf_component("esp_driver_rmt")
+
+
 async def to_code(config):
 
     # Enable USE_OTA_STATE_LISTENER so OTAGlobalStateListener and
@@ -357,6 +365,7 @@ async def to_code(config):
         cg.add_define("DEBUG_LOG")
     if config[CONF_DEBUGPULSE]:
         cg.add_define("DEBUG_PULSE")
+        _require_rmt_driver()
     if config[CONF_DEBUG_RF_INJECT]:
         # Registers the debug_send_rf_message service: hands the panel an
         # arbitrary RF status byte for any serial, as if heard on air.
@@ -398,6 +407,7 @@ async def to_code(config):
             )
         else:
             cg.add_define("CC1101_RECEIVER")
+            _require_rmt_driver()
             cg.add(
                 var.init_cc1101(
                     config[CONF_CC1101_MOSI],

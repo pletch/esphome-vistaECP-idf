@@ -221,7 +221,6 @@ void VistaBus::capture_pulse_pattern_(gpio_num_t rx_pin) {
                                             .flags = {
                                                 .invert_in = true,
                                                 .with_dma = false,
-                                                .io_loop_back = false,
                                             }};
   ESP_ERROR_CHECK(rmt_new_rx_channel(&rx_chan_config, &rx_chan));
 

@@ -35,7 +35,8 @@ Date: 2-Feb-2025
 #include "esp_timer.h"
 #include "hal/uart_ll.h"
 #include "esp_clk_tree.h"
-#include "esp_private/uart_share_hw_ctrl.h"
+#include "esp_private/periph_ctrl.h"
+#include "soc/soc_caps.h"
 
 #include <vector>
 #include <memory>
@@ -228,11 +229,18 @@ class VistaBus {
     const uint32_t baud = standard ? K_ECP_BAUD_STANDARD : K_ECP_BAUD_LEGACY;
 
     portENTER_CRITICAL(&baud_mux);
-    // HP_UART_SRC_CLK_ATOMIC() guards the shared clock controller on parts
-    // that have one (the C6 family's PCR) and compiles to nothing on the
-    // rest.  Nesting it inside baud_mux is safe: nothing else ever takes
+    // On parts whose UART clock divider sits in a clock controller shared
+    // with other peripherals (SOC_PERIPH_CLK_CTRL_SHARED: only the ESP32-P4
+    // as of IDF 6.1), the write must hold the RCC lock.  Elsewhere it needs
+    // none.  This is what IDF 5.x's HP_UART_SRC_CLK_ATOMIC() expanded to;
+    // IDF 6 removed that macro and its header, so it is spelled out here.
+    // Nesting the RCC lock inside baud_mux is safe: nothing else ever takes
     // baud_mux, so there is no lock-ordering pair to invert.
-    HP_UART_SRC_CLK_ATOMIC() { uart_ll_set_baudrate(UART_LL_GET_HW(port), baud, baud_sclk_freq); }
+#if SOC_PERIPH_CLK_CTRL_SHARED
+    PERIPH_RCC_ATOMIC() { uart_ll_set_baudrate(UART_LL_GET_HW(port), baud, baud_sclk_freq); }
+#else
+    uart_ll_set_baudrate(UART_LL_GET_HW(port), baud, baud_sclk_freq);
+#endif
     portEXIT_CRITICAL(&baud_mux);
   }
 
