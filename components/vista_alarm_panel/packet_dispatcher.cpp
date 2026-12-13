@@ -752,6 +752,10 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
     if (ej != nullptr)
       aui_last_list_[addr & 0x07] = static_cast<uint8_t>(atoi(ej + 3));
     const uint8_t cmd = p[4];
+    // Remember the query too: a bare number in the answer means different
+    // things depending on what was asked.
+    snprintf(aui_last_query_[addr & 0x07], sizeof(aui_last_query_[0]),
+             (cmd >= 0x20 && cmd < 0x7F) ? "%c %s" : "<%02X> %s", cmd, text);
     const bool routine = strcmp(text, "CC") == 0 || strcmp(text, "EC=1;Cl") == 0 || strcmp(text, "EC=3;Cl") == 0;
     const char *tag = routine ? TAG_POLL : TAG;
     if (cmd >= 0x20 && cmd < 0x7F)
@@ -761,10 +765,41 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
     return;
   }
 
-  // Panel -> touchscreen.
-  if (size < 13 || p[0] != 0xF2)
+  // Panel -> touchscreen.  The shortest answer is a single FE and one
+  // digit (11 bytes, e.g. the partition count).
+  if (size < 11 || p[0] != 0xF2)
     return;
   const uint8_t target = aui_target(p[2]);
+
+  // A bare number after one or more FE: a count ("b EI=1;Ca" -> 37) or
+  // the configuration counter ("k EC=3;Cl" -> 14, raised by program mode;
+  // the touchscreens re-read the zone table when it changes).  Only the
+  // query says which.
+  {
+    int i = 8;
+    while (i < size - 1 && p[i] == 0xFE)
+      i++;
+    int j = i;
+    while (j < size - 1 && p[j] >= '0' && p[j] <= '9')
+      j++;
+    if (i > 8 && j > i && j == size - 1 && j - i < 8) {
+      char num[8];
+      memcpy(num, &p[i], j - i);
+      num[j - i] = '\0';
+      const char *q = aui_last_query_[target & 0x07];
+      if (strcmp(q, "k EC=3;Cl") == 0) {
+        ESP_LOGD(TAG_POLL, "AUI %d config counter: %s", target, num);
+      } else {
+        const size_t ql = strlen(q);
+        const bool count = ql >= 2 && strcmp(q + ql - 2, "Ca") == 0;
+        ESP_LOGD(TAG, "AUI %d %s (%s): %s", target, count ? "count" : "value", q[0] != '\0' ? q : "?", num);
+      }
+      return;
+    }
+  }
+
+  if (size < 13)
+    return;
 
   // Zone list: FE FE FE FE, then EC and the zones (00-separated), or
   // nothing when the list is empty.

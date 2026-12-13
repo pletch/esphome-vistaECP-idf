@@ -587,7 +587,10 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
       type_str = "Partition";
       break;
     case 2:
-      type_str = "Program-Mode-Count";
+      // A bare number: a count or the configuration counter (which
+      // program mode raises), depending on the query; the dispatcher's
+      // AUI decode names it.
+      type_str = "Count";
       break;
     case 4:
       type_str = "All-Zones-Clear";

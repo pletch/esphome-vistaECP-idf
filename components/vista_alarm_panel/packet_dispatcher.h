@@ -134,6 +134,8 @@ class PacketDispatcher {
   void log_aui_traffic_(const char *payload, int size, int type);
   // Last list category (EJ) each touchscreen asked for.
   uint8_t aui_last_list_[8]{};
+  // Last query each touchscreen sent, as decoded text.
+  char aui_last_query_[8][48]{};
 #endif
 
   // -------------------------------------------------------------------
