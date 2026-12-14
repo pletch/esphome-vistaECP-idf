@@ -24,6 +24,7 @@
 #include "LRR_strings.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -199,7 +200,8 @@ void PacketDispatcher::note_chksum_failure_(const char *what) {
 //
 // Byte layout (offsets into cbuf):
 //   [1..4]  — keypad address bits (4 bytes × 8 bits = 32 keypad addresses)
-//   [5]     — faulted / checked / bypassed zone number (BCD)
+//   [5]     — faulted / checked / bypassed zone number (BCD); during the
+//             exit delay, the seconds left (45, 44, ... 01)
 //   [6]     — beep count (low 3 bits), night flag (bit 4)
 //   [7]     — fire, system_flag, ready, armed_stay, low_battery, check, fire_zone
 //   [8]     — in_alarm, ac_power, chime, bypass, program_mode, instant, armed_away, zone_alarm
@@ -278,11 +280,12 @@ StatusFlags PacketDispatcher::decode_status_flags_(const char *cbuf, int size) {
   // 103") do not fit byte 5's BCD.  Above 0x90 the byte cannot be
   // trusted, so the number is taken from the display text instead -- the
   // threshold upstream (Dilbert66) uses.  Zones 91-99 take this path too
-  // and parse to the same number.
+  // and parse to the same number.  A text with no number gives 0, no
+  // zone: "Alarm Canceled" comes with byte 5 CA, which read as BCD was
+  // zone 130, and "Test In Progress" with DD.
   if (zone_byte > 0x90) {
     const int z = zone_from_prompt(flags.prompt1);
-    if (z > 0)
-      flags.zone = z;
+    flags.zone = z > 0 ? z : 0;
   }
 
   return flags;
@@ -567,8 +570,22 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
   size_t pos = 0;
   if (len < 0)
     len = 0;
-  for (int c = 0; c < len && pos + 4 < sizeof(hex); c++)
-    pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "%02X ", static_cast<uint8_t>(cbuf[c])));
+  // A touchscreen command carries the user code in plain text after 88 EC
+  // (arm, disarm, bypass) or 80 EC (the code check, which then repeats the
+  // code as 0x60 + each digit).  Everything after the marker prints as **,
+  // the checksum included: it would give away the digits' sum.
+  const bool from_aui = source == PacketType::AUI && type != 0;
+  bool masking = false;
+  for (int c = 0; c < len && pos + 4 < sizeof(hex); c++) {
+    const auto b = static_cast<uint8_t>(cbuf[c]);
+    if (masking) {
+      pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "** "));
+      continue;
+    }
+    pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "%02X ", b));
+    const auto prev = c > 0 ? static_cast<uint8_t>(cbuf[c - 1]) : 0;
+    masking = from_aui && b == 0xEC && (prev == 0x80 || prev == 0x88);
+  }
   if (abbr && pos + 4 < sizeof(hex))
     pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "..."));
   hex[pos] = '\0';
@@ -595,12 +612,18 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
 //   Query:  00, sequence2, command, 1 byte, then text: 0xF5 is "=" and
 //           0xFB is ";", ending in a two-letter verb.  "EI=0;EJ=14;EC=1;Cl"
 //           reads event-log entry 1 (the newest); "...;Ca" counts entries.
-//           EI is the partition (0 = all), EJ the category (14 = all,
-//           7 = arming and disarming).
+//           EI is the partition (0 = all), EJ the category: 14 = all,
+//           1 = alarms, 3 = troubles, 5 = bypasses, 7 = arming and
+//           disarming, 15 = system.
 //           "b EI=1;EJ=n;EC=1;Cl" asks for a zone list: EJ 2 = faulted
-//           (the query our own AUI address sends), 5 = bypassed.
+//           (the query our own AUI address sends), 3 = troubles, 4 = in
+//           alarm, 5 = bypassed.
 //           A command such as a bypass carries the user code in plain
-//           text after 88 EC; it is masked here.
+//           text after 88 EC; its digits are masked here.  The code check
+//           ("k" 0A, sent before a code-protected screen) is 80 EC <code>
+//           F5 EC <the code again, each digit as 0x60 + d>; everything
+//           after its 80 EC is masked.  The panel answers FE EC "000" 00
+//           "1" when the code is accepted and FE EC "???" when not.
 //   Keys:   console-mode key codes, the same ones our keypad sends.
 //
 // Panel -> touchscreen (F2):
@@ -680,6 +703,9 @@ const char *aui_condition_name(uint8_t v) {
   }
 }
 
+// Key bytes from a touchscreen in console mode.  The 6270's emergency
+// keys send 0C (fire) and 0D (panic); its Silence button sends a plain 1
+// with no code (December 2026 capture).
 char aui_key_char(uint8_t k) {
   if (k <= 9)
     return static_cast<char>('0' + k);
@@ -731,6 +757,13 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
     size_t t = 0;
     bool code = false;  // inside the user code that follows 88 EC
     for (int i = 6; i < end && t + 5 < sizeof(text); i++) {
+      if (p[i] == 0x80 && i + 1 < end && p[i + 1] == 0xEC) {
+        // The code check: the second copy of the code is not digits, so
+        // nothing after the marker is shown.
+        const int n = snprintf(text + t, sizeof(text) - t, "<80><EC>(code check, masked)");
+        t = std::min(t + static_cast<size_t>(n > 0 ? n : 0), sizeof(text) - 1);
+        break;
+      }
       if (p[i] == 0xEC && i > 6 && p[i - 1] == 0x88)
         code = true;
       else if (code && !(p[i] >= '0' && p[i] <= '9'))
@@ -770,6 +803,26 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
   if (size < 11 || p[0] != 0xF2)
     return;
   const uint8_t target = aui_target(p[2]);
+
+  // The answer to the code check (see above): FE EC "000" 00 "1" 00 when
+  // the code is accepted, FE EC "???" when it is refused (December 2026
+  // capture, master code).  The fields of the accepted answer are shown
+  // as sent until their meaning is known.
+  if (p[8] == 0xFE && p[9] == 0xEC && strncmp(aui_last_query_[target & 0x07], "k <80><EC>", 10) == 0) {
+    if (p[10] == '?') {
+      ESP_LOGD(TAG, "AUI %d code check: refused", target);
+    } else {
+      char fields[24];
+      size_t f = 0;
+      for (int i = 10; i < size - 1 && f + 2 < sizeof(fields); i++)
+        fields[f++] = (p[i] >= 0x20 && p[i] < 0x7F) ? static_cast<char>(p[i]) : ' ';
+      while (f > 0 && fields[f - 1] == ' ')
+        f--;
+      fields[f] = '\0';
+      ESP_LOGD(TAG, "AUI %d code check: accepted (%s)", target, fields);
+    }
+    return;
+  }
 
   // A bare number after one or more FE: a count ("b EI=1;Ca" -> 37) or
   // the configuration counter ("k EC=3;Cl" -> 14, raised by program mode;
@@ -811,7 +864,23 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
       zones[z++] = p[i] == 0x00 ? ' ' : static_cast<char>(p[i]);
     zones[z] = '\0';
     const uint8_t list = aui_last_list_[target & 0x07];
-    const char *name = list == 2 ? "faulted" : list == 5 ? "bypassed" : nullptr;
+    const char *name = nullptr;
+    switch (list) {
+      case 2:
+        name = "faulted";
+        break;
+      case 3:
+        name = "trouble";
+        break;
+      case 4:
+        name = "in-alarm";
+        break;
+      case 5:
+        name = "bypassed";
+        break;
+      default:
+        break;
+    }
     if (name != nullptr)
       ESP_LOGD(TAG, "AUI %d %s zones: %s", target, name, z > 0 ? zones : "none");
     else

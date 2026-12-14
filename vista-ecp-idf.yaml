@@ -12,7 +12,8 @@ vista_alarm_panel:
   default_partition: "1"  # Set to system main partition
   debug_logging: "false"  # Enables additional bus activity logging and prints full ecp packet contents to the log.  Global esphome and vista-alarm
                           # component (if configured) logging level must be set to DEBUG or higher in logging component section
-                          # to output all messages.
+                          # to output all messages.  The raw keypad lines it prints include
+                          # user codes as typed, so keep such logs private.
   debug_pulsing: "false"  # Enables use of ESP32 RMT peripheral to capture and output pulse pattern for diagnostics.  Pulse pattern output to log commences
                          # 60 seconds after startup and continues indefinitely.  DO NOT enable for routine use of component!
   legacy_protocol: "false"  # Set to true if using an older panel such as the Vista-15SE or Vista20SE.

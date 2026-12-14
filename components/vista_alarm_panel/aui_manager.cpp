@@ -617,6 +617,16 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
   // the dispatcher's AUI decode logs those.
   if (sum == 23 && f2data[0] == 'P' && f2data[1] >= '0' && f2data[1] <= '9' && f2data[2] == ' ')
     return;
+  // The code check's answer has the panel time's header (FE EC) but is
+  // "000 1" or "???", not a 12-digit time; the dispatcher's AUI decode
+  // names it from the query.
+  if (sum == 20) {
+    uint8_t digits = 0;
+    while (digits < data_len && f2data[digits] >= '0' && f2data[digits] <= '9')
+      digits++;
+    if (digits < 12)
+      return;
+  }
   if (f2data[0] > 0x19 && f2data[0] < 0x80)
     ESP_LOGI(TAG, "AUI target:%d  type:%s  data:%s", target, type_str, f2data);
   else if (sum == 4)

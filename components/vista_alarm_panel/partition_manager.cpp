@@ -197,10 +197,12 @@ void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneMa
     ps.last_alarm_frame_time = 0;
     ps.quiet_prompt_count = 0;
     ps.quiet_last = -1;
+    ps.fire_held = false;
     LightStates cur = ps.previous_light_states;
-    if (!cur.alarm)
+    if (!cur.alarm && !cur.fire)
       continue;
     cur.alarm = false;
+    cur.fire = false;
     zones.refresh(part.partition, cur, ttl);
     publish_light_states_(kpi, cur, ps.previous_light_states, ps.published_armed_states, false, false);
     ps.previous_light_states = cur;
@@ -344,10 +346,12 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     // The F8 frame has just reported the partition clear; this keypad
     // frame lags it.  A new alarm would have reached F8 first.
     current.alarm = false;
+    current.fire = false;
   } else if (current.alarm) {
     ps.last_alarm_frame_time = now;
     ps.quiet_prompt_count = 0;
     ps.quiet_last = -1;
+    ps.fire_held = ps.fire_held || current.fire;
   } else if (ps.last_alarm_frame_time != 0) {
     const char *reason = nullptr;
     if (now - ps.last_alarm_frame_time >= ttl) {
@@ -391,8 +395,10 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
       ps.last_alarm_frame_time = 0;
       ps.quiet_prompt_count = 0;
       ps.quiet_last = -1;
+      ps.fire_held = false;
     } else {
       current.alarm = true;
+      current.fire = current.fire || ps.fire_held;
     }
   }
   const SysState sys = decode_system_state_(flags, current);
@@ -450,7 +456,11 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   s.check = flags.check;
   s.instant = flags.instant;
   s.alarm = flags.alarm || flags.in_alarm;
-  s.fire = flags.fire;
+  // The fire bit (byte 7, 0x01) is the fire alarm sounding: Silence drops
+  // it.  The panel still shows "FIRE 95" with the fire-zone bit (0x20) set,
+  // and Ready, until a second code entry clears it, so either bit keeps
+  // the Fire light on (December 2026 capture).
+  s.fire = flags.fire || (flags.fire_zone && !flags.system_flag);
 
   if (flags.armed_away || flags.armed_stay) {
     s.armed = true;
@@ -475,7 +485,12 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
 }
 
 SysState PartitionManager::decode_system_state_(const StatusFlags &flags, const LightStates &lights) const {
-  if (flags.fire || flags.in_alarm)
+  // lights.fire covers a silenced fire alarm, which the panel shows as
+  // Ready: without it the status went to disarmed with "FIRE 95" still up.
+  // A silenced burglary or panic alarm needs nothing here: its frames are
+  // neither Ready nor armed, so the status is not republished until the
+  // alarm is cleared.
+  if (flags.fire || flags.in_alarm || lights.fire)
     return SysState::TRIGGERED;
 
   if (lights.armed) {

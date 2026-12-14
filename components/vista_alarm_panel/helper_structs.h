@@ -156,6 +156,11 @@ struct PartitionState {
   // message carries the flag, so the alarm light is held across the rest of
   // the rotation rather than following each frame.
   int64_t last_alarm_frame_time{0};
+  // A fire alarm was shown during the current hold.  The Fire light (and
+  // the triggered status) stay on with the hold, so a silenced fire alarm
+  // -- "FIRE 95" with only the fire-zone bit left -- does not flicker off
+  // on the other messages of the rotation.
+  bool fire_held{false};
   // Keypad texts shown since the last alarm frame, used to tell when the
   // display has gone round without the alarm message -- see
   // process_status_flags().  quiet_last is the index of the latest frame's
