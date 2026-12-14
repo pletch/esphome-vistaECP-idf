@@ -121,10 +121,10 @@ class VistaSE : public ProtocolBase<VistaSE> {
           xTaskNotify(this->vistabus_.monitor_rx_task_Handle, val, eSetValueWithOverwrite);
         }
 
-        if (gpio_get_level(this->vistabus_.rx_pin)) {
+        if (this->vistabus_.rx_bus_high()) {
           int64_t high_start = esp_timer_get_time();
           // Wait for the falling edge that ends the mark/high period.
-          gpio_set_intr_type(this->vistabus_.rx_pin, GPIO_INTR_NEGEDGE);
+          gpio_set_intr_type(this->vistabus_.rx_pin, this->vistabus_.rx_bus_falling_edge());
           gpio_isr_handler_add(this->vistabus_.rx_pin, gpio_isr_handler, (void *) &taskargs);
           // Discard any stale task notification left by a previous mark_pulse or
           // BREAK handling cycle.
@@ -140,7 +140,7 @@ class VistaSE : public ProtocolBase<VistaSE> {
             int64_t high_time = start - high_start;
 
             if (high_time > 20000) {
-              gpio_set_intr_type(this->vistabus_.rx_pin, GPIO_INTR_POSEDGE);
+              gpio_set_intr_type(this->vistabus_.rx_pin, this->vistabus_.rx_bus_rising_edge());
               if (this->req_to_send && pkt_to_send.type == 1 &&
                   (high_time < K_SE_WRITE_WINDOW_BELOW_US || high_time > K_SE_WRITE_WINDOW_ABOVE_US)) {
                 // High-time in the valid write window — send one character.

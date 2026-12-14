@@ -47,6 +47,8 @@ vista_alarm_panel:
 
   monitor_pin: "22"  # GPIO pin to use for monitoring module traffic such as RF or Expanders . Set to -1 to disable.
   uart_2: "2"  # Hardware UART number to use for monitoring module traffic via monitorpin.  Automatically disabled if monitorpin set to -1.
+  # invert_rx: "true"       # Set false if your RX (yellow) input stage inverts, e.g. transistor + digital isolator.
+  # invert_monitor: "true"  # Same for the monitor (green) input stage.
 
   ttl: "30"  # Time to live in seconds for hard-wired zone/fire status before expiring. Panel does not specifically send cleared messages for these.
   quickarm: "false"

@@ -92,7 +92,7 @@ void VistaBus::begin(int uartnum, int rxpin, int txpin, int extuartnum, int moni
   }
 
   // Initialize the primary UART for bidirectional ECP keypad traffic.
-  init_uart_(this->uart_num, this->rx_pin, this->tx_pin_);
+  init_uart_(this->uart_num, this->rx_pin, this->tx_pin_, this->invert_rx_);
 
   // The primary RX/TX task runs at the highest possible FreeRTOS priority so
   // it can respond to panel poll cycles without being pre-empted.
@@ -115,7 +115,7 @@ void VistaBus::begin(int uartnum, int rxpin, int txpin, int extuartnum, int moni
   // priority because it is receive-only and not timing-critical.
   if (this->monitor_pin_ != -1) {
     // tx_pin == -1 tells init_uart to install in RX-only mode.
-    init_uart_(this->ext_uart_num, this->monitor_pin_, static_cast<gpio_num_t>(-1));
+    init_uart_(this->ext_uart_num, this->monitor_pin_, static_cast<gpio_num_t>(-1), this->invert_monitor_);
     xTaskCreate(monitor_rx_task_start, "uart_monitor_rx_task", K_UART_MONITOR_TASK_STACK_SIZE, (void *) this,
                 configMAX_PRIORITIES - 10, &this->monitor_rx_task_Handle);
   }
@@ -209,8 +209,8 @@ static bool rmt_rx_done_callback(rmt_channel_handle_t channel, const rmt_rx_done
 }
 
 // Capture one burst of RMT symbols on rx_pin and log the low/high durations
-// in microseconds.  Resolution is 1 MHz (1 µs per tick).  Signal is inverted
-// to match the ECP bus idle-high polarity.
+// in microseconds.  Resolution is 1 MHz (1 µs per tick).  The input is
+// inverted to match the UART's RX inversion (see set_line_inversion()).
 void VistaBus::capture_pulse_pattern_(gpio_num_t rx_pin) {
   rmt_channel_handle_t rx_chan = nullptr;
   rmt_rx_channel_config_t rx_chan_config = {.gpio_num = rx_pin,
@@ -219,7 +219,7 @@ void VistaBus::capture_pulse_pattern_(gpio_num_t rx_pin) {
                                             .mem_block_symbols = 64,
                                             .intr_priority = 0,
                                             .flags = {
-                                                .invert_in = true,
+                                                .invert_in = this->invert_rx_,
                                                 .with_dma = false,
                                             }};
   ESP_ERROR_CHECK(rmt_new_rx_channel(&rx_chan_config, &rx_chan));
@@ -288,10 +288,12 @@ bool VistaBus::read_packet(char *data, int &len, int &type, int &src, bool with_
 // ---------------------------------------------------------------------------
 
 // The Ademco ECP keybus runs at 4800 baud, 8 data bits, even parity, 2 stop
-// bits.  Both RX and TX lines are idle-high but the ESP32 UART hardware expects
-// idle-low, so the line signals must be inverted in the UART peripheral.
+// bits.  The bus wires carry the UART signal inverted, so an interface whose
+// receive path follows the wire needs RX inverted in the UART peripheral
+// (invert_rx); one whose receive path already inverts does not.  TX is always
+// inverted, which keeps the line driver off while the UART idles.
 // When tx_pin == -1 the port is RX-only (no event queue, no TX inversion).
-void VistaBus::init_uart_(uart_port_t u_n, gpio_num_t rx_pin, gpio_num_t tx_pin) {
+void VistaBus::init_uart_(uart_port_t u_n, gpio_num_t rx_pin, gpio_num_t tx_pin, bool invert_rx) {
   const uart_config_t uart_config = {.baud_rate = static_cast<int>(K_ECP_BAUD_STANDARD),
                                      .data_bits = UART_DATA_8_BITS,
                                      .parity = UART_PARITY_EVEN,
@@ -336,13 +338,14 @@ void VistaBus::init_uart_(uart_port_t u_n, gpio_num_t rx_pin, gpio_num_t tx_pin)
   ESP_ERROR_CHECK(uart_enable_rx_intr(u_n));
 
   if (static_cast<int>(tx_pin) == -1) {
-    // Monitor-only port: single-byte RX threshold and RX inversion only.
+    // Monitor-only port: single-byte RX threshold, RX inversion as configured.
     ESP_ERROR_CHECK(uart_set_rx_full_threshold(u_n, 1));
-    ESP_ERROR_CHECK(uart_set_line_inverse(u_n, UART_SIGNAL_RXD_INV));
+    ESP_ERROR_CHECK(uart_set_line_inverse(u_n, invert_rx ? UART_SIGNAL_RXD_INV : UART_SIGNAL_INV_DISABLE));
   } else {
-    // Full-duplex port: invert both RX and TX to match ECP idle-high polarity.
+    // Full-duplex port: TX always inverted, RX inversion as configured.
     ESP_ERROR_CHECK(uart_set_rx_full_threshold(u_n, 1));
-    ESP_ERROR_CHECK(uart_set_line_inverse(u_n, UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
+    ESP_ERROR_CHECK(
+        uart_set_line_inverse(u_n, UART_SIGNAL_TXD_INV | (invert_rx ? UART_SIGNAL_RXD_INV : UART_SIGNAL_INV_DISABLE)));
     ESP_ERROR_CHECK(uart_enable_tx_intr(u_n, 1, 0));
   }
 }

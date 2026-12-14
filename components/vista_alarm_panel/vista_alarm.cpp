@@ -203,6 +203,7 @@ void VistaESPHome::setup() {
               &process_receive_q_handle_);
 
   // --- Start VistaBus (must come after task creation) ---
+  vistabus_.set_line_inversion(invert_rx_, invert_monitor_);
   vistabus_.begin(uart1_, rx_pin_, tx_pin_, uart2_, monitor_pin_);
 
   last_connection_check_ = esp_timer_get_time();
@@ -262,9 +263,11 @@ void VistaESPHome::publish_rf_sensors() {
 
 void VistaESPHome::dump_config() {
   ESP_LOGCONFIG(TAG, "Vista Alarm Panel:");
-  ESP_LOGCONFIG(TAG, "  UART: %d  RX pin: %d  TX pin: %d", uart1_, rx_pin_, tx_pin_);
+  ESP_LOGCONFIG(TAG, "  UART: %d  RX pin: %d (%s)  TX pin: %d", uart1_, rx_pin_,
+                invert_rx_ ? "inverted" : "not inverted", tx_pin_);
   if (monitor_pin_ != -1)
-    ESP_LOGCONFIG(TAG, "  Monitor UART: %d  Monitor pin: %d", uart2_, monitor_pin_);
+    ESP_LOGCONFIG(TAG, "  Monitor UART: %d  Monitor pin: %d (%s)", uart2_, monitor_pin_,
+                  invert_monitor_ ? "inverted" : "not inverted");
   ESP_LOGCONFIG(TAG, "  Default partition: %d", default_partition_);
   ESP_LOGCONFIG(TAG, "  Connection TTL: %lld s", ttl_ / (1000LL * 1000));
   ESP_LOGCONFIG(TAG, "  LRR supervisor: %s", lrr_supervisor_ ? "enabled" : "disabled");

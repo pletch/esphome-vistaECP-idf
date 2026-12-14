@@ -70,6 +70,8 @@ CONF_TXPIN = "tx_pin"
 CONF_MONITORPIN = "monitor_pin"
 CONF_UART1 = "uart_1"
 CONF_UART2 = "uart_2"
+CONF_INVERT_RX = "invert_rx"
+CONF_INVERT_MONITOR = "invert_monitor"
 CONF_TTL = "ttl"
 CONF_QUICKARM = "quickarm"
 CONF_LRR = "lrr_supervisor"
@@ -241,6 +243,8 @@ CONFIG_SCHEMA = cv.All(
                 min=-1, max=GPIO_MAX
             ),
             cv.Optional(CONF_UART2, default=-1): cv.int_range(min=-1, max=2),
+            cv.Optional(CONF_INVERT_RX, default=True): cv.boolean,
+            cv.Optional(CONF_INVERT_MONITOR, default=True): cv.boolean,
             cv.Optional(CONF_TTL, default=30): cv.int_range(min=1, max=3600),
             cv.Optional(CONF_QUICKARM): cv.boolean,
             cv.Optional(CONF_LRR): cv.boolean,
@@ -359,6 +363,7 @@ async def to_code(config):
         config[CONF_UART2],
     )
 
+    cg.add(var.set_line_inversion(config[CONF_INVERT_RX], config[CONF_INVERT_MONITOR]))
     cg.add(var.set_access_code(config[CONF_ACCESSCODE]))
     cg.add(var.set_default_partition(config[CONF_DEFAULTPARTITION]))
     if config[CONF_DEBUGLOG]:

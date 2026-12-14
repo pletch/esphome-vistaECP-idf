@@ -103,6 +103,12 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
 
   void set_rf_heartbeat_external(bool external) { zones_.set_external_heartbeat_mode(external); }
 
+  // RX / monitor line inversion; see VistaBus::set_line_inversion().
+  void set_line_inversion(bool invert_rx, bool invert_monitor) {
+    invert_rx_ = invert_rx;
+    invert_monitor_ = invert_monitor;
+  }
+
 #ifdef CC1101_RECEIVER
   // Called from generated YAML code when cc1101_* pins are configured.
   // Must be called before setup() — stores pin numbers for begin() call.
@@ -435,6 +441,8 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   int uart1_{-1};
   int monitor_pin_{0};
   int uart2_{-1};
+  bool invert_rx_{true};
+  bool invert_monitor_{true};
   bool lrr_supervisor_{false};
   bool rfr_emulation_enabled_{false};
   uint8_t rfr_emulation_addr_{0};

@@ -104,9 +104,9 @@ class Vista20P : public ProtocolBase<Vista20P> {
         static GpioTaskArgs taskargs;
         taskargs.task_handle = this->vistabus_.rx_tx_task_Handle;
         taskargs.pin = this->vistabus_.rx_pin;
-        if (gpio_get_level(this->vistabus_.rx_pin)) {
+        if (this->vistabus_.rx_bus_high()) {
           // Wait for the falling edge that ends the break/mark period.
-          gpio_set_intr_type(this->vistabus_.rx_pin, GPIO_INTR_NEGEDGE);
+          gpio_set_intr_type(this->vistabus_.rx_pin, this->vistabus_.rx_bus_falling_edge());
           gpio_isr_handler_add(this->vistabus_.rx_pin, gpio_isr_handler, (void *) &taskargs);
           // Discard any stale task notification left by a previous
           // mark_pulse_ or BREAK handling cycle.
@@ -114,7 +114,7 @@ class Vista20P : public ProtocolBase<Vista20P> {
           if (xTaskNotifyWait(0, 0xFFFFFFFF, nullptr, pdMS_TO_TICKS(535)) == pdPASS) {
             int64_t start = esp_timer_get_time();
             // Now wait for the rising edge that ends the low period.
-            gpio_set_intr_type(this->vistabus_.rx_pin, GPIO_INTR_POSEDGE);
+            gpio_set_intr_type(this->vistabus_.rx_pin, this->vistabus_.rx_bus_rising_edge());
             if (xTaskNotifyWait(0, 0xFFFFFFFF, nullptr, pdMS_TO_TICKS(10)) == pdPASS) {
               int64_t end = esp_timer_get_time();
               if (end - start > K_BAUD_SWITCH_MARK_MIN_US && end - start < K_BAUD_SWITCH_MARK_MAX_US) {

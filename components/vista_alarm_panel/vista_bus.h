@@ -63,6 +63,27 @@ class VistaBus {
   // second monitor-only UART (extuartnum/monitorpin) for expansion-bus traffic.
   void begin(int uartnum, int rxpin, int txpin, int extuartnum = -1, int monitorpin = -1);
 
+  // Software inversion of the receive lines, to match the interface hardware.
+  // true (the default) suits interfaces whose RX / monitor path is
+  // non-inverting -- the GPIO follows the bus wire, as on the reference
+  // optocoupler and divider circuits.  false suits a path that inverts, such
+  // as a common-emitter transistor stage ahead of a digital isolator.  TX is
+  // always inverted: every supported driver turns on when its GPIO is high, so
+  // an inverted TX keeps the driver off while the line idles.  Call before
+  // begin().
+  void set_line_inversion(bool invert_rx, bool invert_monitor) {
+    invert_rx_ = invert_rx;
+    invert_monitor_ = invert_monitor;
+  }
+
+  // Bus-side view of the RX pin.  The break / address-pulse handlers time the
+  // panel's marks on the bus wire itself, so they read the level and arm edges
+  // through these rather than on the raw GPIO, which is the wire's complement
+  // when invert_rx is false.
+  bool rx_bus_high() const { return (gpio_get_level(rx_pin) != 0) == invert_rx_; }
+  gpio_int_type_t rx_bus_rising_edge() const { return invert_rx_ ? GPIO_INTR_POSEDGE : GPIO_INTR_NEGEDGE; }
+  gpio_int_type_t rx_bus_falling_edge() const { return invert_rx_ ? GPIO_INTR_NEGEDGE : GPIO_INTR_POSEDGE; }
+
   // Signal both tasks to shut down and wait for them to exit before deleting
   // the UART drivers.  Returns true when the shutdown is complete.
   bool stop();
@@ -285,8 +306,10 @@ class VistaBus {
 #endif
 
   static constexpr const char *TAG = "vista-bus";
-  gpio_num_t tx_pin_;       // Primary UART TX gpio.
-  gpio_num_t monitor_pin_;  // RX-only gpio for the expansion-bus monitor UART.
+  gpio_num_t tx_pin_;          // Primary UART TX gpio.
+  gpio_num_t monitor_pin_;     // RX-only gpio for the expansion-bus monitor UART.
+  bool invert_rx_{true};       // See set_line_inversion().
+  bool invert_monitor_{true};  // See set_line_inversion().
   // Written by rx_tx_task, read by other tasks and the main loop.
   std::atomic<bool> panel_connected_{false};  // Becomes false if no data arrives for 30 s.
   // Set by stop() on the caller's task; the bus tasks exit their loops on it.
@@ -318,7 +341,8 @@ class VistaBus {
   void capture_pulse_pattern_(gpio_num_t rx_pin);
 
   // Configure an ESP-IDF UART driver for ECP-bus operation: 4800 baud, 8E2,
-  // inverted RX (and TX if a tx_pin is provided).  When tx_pin == -1 the
-  // port is installed in RX-only mode (no event queue).
-  void init_uart_(uart_port_t u_n, gpio_num_t rx_pin, gpio_num_t tx_pin);
+  // RX inverted when invert_rx is set, TX always inverted if a tx_pin is
+  // provided.  When tx_pin == -1 the port is installed in RX-only mode (no
+  // event queue).
+  void init_uart_(uart_port_t u_n, gpio_num_t rx_pin, gpio_num_t tx_pin, bool invert_rx);
 };
