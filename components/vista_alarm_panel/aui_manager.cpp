@@ -8,7 +8,6 @@
 // See COPYING.LESSER in the project root for details.
 
 #include "aui_manager.h"
-#include "esp_timer.h"
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>  // abs()
@@ -29,6 +28,12 @@ void AUIManager::set_device_address(uint8_t addr) {
 
 void AUIManager::set_auto_sync(bool enabled) { clock_.auto_sync = enabled; }
 
+void AUIManager::enable_keys(uint8_t partition) {
+  keys_partition_ = partition;
+  if (keys_queue_ == nullptr)
+    keys_queue_ = xQueueCreate(K_AUI_KEYS_QUEUE_DEPTH, sizeof(AUIKeys));
+}
+
 // ---------------------------------------------------------------------------
 // Internal sequence helper
 //
@@ -42,8 +47,8 @@ void AUIManager::advance_sequence2_() {
 // ---------------------------------------------------------------------------
 // Tick — called each iteration of the processReceiveQueue task loop
 //
-// Handles three time-driven responsibilities:
-//   1. Sign-on; see tick_sign_on_().  Clock writes wait until it is over.
+// Handles three time-driven responsibilities, and sends queued keys:
+//   1. Sign-on; see tick_sign_on_().  All other writes wait until it is over.
 //   2. Request timeout: if a zone-fault query has not been answered within
 //      6 seconds, mark it as no longer pending so a new one can be issued.
 //   3. Periodic clock sync: if auto_sync is enabled and the next-sync time
@@ -64,6 +69,7 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
   }
 
   tick_sign_on_(bus, in_program_mode, now);
+  send_queued_keys_(bus, now);
   if (signing_on_())
     return;  // both clock jobs below stay due
 
@@ -97,6 +103,10 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
 // Sent once the panel is first heard, after lost contact (it may have
 // restarted) and when program mode ends; never during program mode.
 //
+// With keys_from_aui the partition's display depends on it too, so it is also
+// sent again when no keypad frame has been addressed to us for
+// K_AUI_UNLISTED_RETRY_US, whether it failed or the panel dropped us.
+//
 // The low three bits of a reply's payload[7] repeat those of the query's
 // sequence2 (2703 of 2705 replies in the captures), which is how a late
 // answer to some older query is told from ours.
@@ -111,7 +121,7 @@ void AUIManager::tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now)
   const bool gap = sign_on_.last_tick != 0 && now - sign_on_.last_tick > K_AUI_CONTACT_LOST_US;
   sign_on_.last_tick = now;
   if (gap || !bus.connected())
-    sign_on_.heard = false;
+    sign_on_.heard = sign_on_.signed_on = false;
   if (!bus.connected())
     return;
   if (!sign_on_.heard) {
@@ -138,15 +148,21 @@ void AUIManager::tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now)
       send_sign_on_(bus);
       return;
     }
-    ESP_LOGW(TAG, "AUI sign-on at address %d: no usable answer to the %s query after %d tries; giving up.",
-             device_.address, sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition",
-             K_AUI_SIGN_ON_TRIES);
-    sign_on_.step = AUISignOn::Step::IDLE;
+    ESP_LOGW(TAG, "AUI sign-on at address %d: no usable answer to the %s query after %d tries.", device_.address,
+             sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition", K_AUI_SIGN_ON_TRIES);
+    fail_sign_on_();
     return;
   }
 
-  // Start only with nothing else of ours outstanding: packets queued together
-  // for one address are merged into one frame.
+  if (keys_enabled() && !sign_on_.due && now - sign_on_.listed > K_AUI_UNLISTED_RETRY_US &&
+      now - sign_on_.sent > K_AUI_UNLISTED_RETRY_US) {
+    if (sign_on_.signed_on)
+      ESP_LOGW(TAG, "The panel no longer sends keypad frames to AUI address %d; signing on again.", device_.address);
+    sign_on_.signed_on = false;
+    sign_on_.due = true;
+  }
+
+  // Start only with nothing else of ours outstanding.
   if (!sign_on_.due || now - sign_on_.contact < K_AUI_SIGN_ON_SETTLE_US || request_.pending ||
       (last_write_ != 0 && now - last_write_ < K_AUI_SIGN_ON_REPLY_US))
     return;
@@ -154,6 +170,14 @@ void AUIManager::tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now)
   sign_on_.step = AUISignOn::Step::HOME;
   sign_on_.tries = 0;
   send_sign_on_(bus);
+}
+
+void AUIManager::fail_sign_on_() {
+  sign_on_.step = AUISignOn::Step::IDLE;
+  sign_on_.signed_on = false;
+  if (keys_enabled())
+    ESP_LOGE(TAG, "Not signed on: partition %d has no display and cannot take commands. Trying again in %d s.",
+             keys_partition_, static_cast<int>(K_AUI_UNLISTED_RETRY_US / 1000000));
 }
 
 void AUIManager::send_sign_on_(VistaBus &bus) {
@@ -179,16 +203,23 @@ void AUIManager::on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f
     return;  // a late answer to an older query
 
   if (sum == 0 && data_len > 0 && static_cast<uint8_t>(f2data[0]) == 0xFD) {
-    ESP_LOGW(TAG, "AUI sign-on at address %d: the panel answered the %s query with error \"%s\"; giving up.",
-             device_.address, sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition",
-             &f2data[1]);
-    sign_on_.step = AUISignOn::Step::IDLE;
+    ESP_LOGW(TAG, "AUI sign-on at address %d: the panel answered the %s query with error \"%s\".", device_.address,
+             sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition", &f2data[1]);
+    fail_sign_on_();
     return;
   }
 
   // Any other answer is left for the timeout, which asks again.
   if (sign_on_.step == AUISignOn::Step::HOME) {
     if (sum == 1 && data_len == 1 && f2data[0] >= '1' && f2data[0] <= '8') {
+      if (keys_enabled() && f2data[0] != '0' + keys_partition_) {
+        // Going on would send one partition's commands to another.
+        ESP_LOGE(TAG,
+                 "AUI address %d has home partition %c, but keys_from_aui is for partition %d (default_partition).",
+                 device_.address, f2data[0], keys_partition_);
+        fail_sign_on_();
+        return;
+      }
       sign_on_.home = f2data[0];
       sign_on_.step = AUISignOn::Step::SELECT;
       sign_on_.tries = 0;
@@ -197,6 +228,50 @@ void AUIManager::on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f
   } else if (sum == 1 && data_len == 0) {
     ESP_LOGI(TAG, "AUI signed on at address %d, partition %c.", device_.address, sign_on_.home);
     sign_on_.step = AUISignOn::Step::IDLE;
+    sign_on_.signed_on = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Keys from the AUI address
+//
+// Queries go out with bit 5 of the first byte set, keys with it clear; the top
+// two bits are one counter for both (6270 captures: keys 05/45/85/C5, queries
+// 25/65/A5/E5).  Commands arrive on the main loop, so they are queued here for
+// the receive task, the counter's only user.
+//
+// The panel acknowledges keys from an address that is not signed on and then
+// ignores them, so keys wait for the sign-on rather than vanish.  Program mode
+// does not hold them back: they may be what ends it.
+// ---------------------------------------------------------------------------
+
+bool AUIManager::queue_keys(const char *keys, int size, VistaBus &bus) {
+  AUIKeys k;
+  if (keys_queue_ == nullptr || size < 1 || size > static_cast<int>(sizeof(k.keys)))
+    return false;
+  memcpy(k.keys, keys, size);
+  k.size = static_cast<uint8_t>(size);
+  k.time = esp_timer_get_time();
+  if (xQueueSend(keys_queue_, &k, 0) != pdPASS)
+    return false;
+  bus.wake_receiver();  // an idle panel can be silent for seconds
+  return true;
+}
+
+void AUIManager::send_queued_keys_(VistaBus &bus, int64_t now) {
+  AUIKeys k;
+  while (keys_queue_ != nullptr && xQueuePeek(keys_queue_, &k, 0) == pdPASS) {
+    if (now - k.time > K_AUI_KEYS_MAX_WAIT_US) {
+      ESP_LOGE(TAG, "Dropped %d key(s) for partition %d: not signed on at AUI address %d.", k.size, keys_partition_,
+               device_.address);
+    } else {
+      if (!sign_on_.signed_on || signing_on_())
+        return;
+      if (!bus.write(k.keys, k.size, device_.address, device_.sequence1 & ~0x20))
+        return;  // send queue full; try again on the next tick
+      device_.sequence1 += 0x40;
+    }
+    xQueueReceive(keys_queue_, &k, 0);
   }
 }
 

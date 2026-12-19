@@ -290,6 +290,8 @@ void VistaESPHome::dump_config() {
   } else {
     ESP_LOGCONFIG(TAG, "  AUI: disabled");
   }
+  if (aui_.keys_enabled())
+    ESP_LOGCONFIG(TAG, "  Keys sent from the AUI address; no virtual keypad");
   ESP_LOGCONFIG(TAG, "  Partitions:");
   for (const auto &p : partitions_.partitions())
     ESP_LOGCONFIG(TAG, "    Partition %d  keypad address: %d", p.partition, p.assigned_keypad);

@@ -63,9 +63,15 @@ class Vista20P : public ProtocolBase<Vista20P> {
         // this needs a colliding address to bite; requestF1() putting the
         // nudge at the front of the queue makes it the packet peeked here
         // every time, which is reason enough to be explicit.
+        //
+        // Only keys (type 1) merge, and only with keys.  With keys_from_aui
+        // they share one address with the AUI queries (type 0): a key
+        // appended to a query spoils it, and a query appended to a key would
+        // be translated as if typed ('C' becomes a function key).  Two
+        // queries in one frame are no better, so those don't merge either.
         SendPacket next_pkt;
         xQueuePeek(this->vistabus_.sendQueue, &next_pkt, pdMS_TO_TICKS(0));
-        if (pkt.type != 2 && next_pkt.type != 2 && next_pkt.keypadaddress == pkt.keypadaddress &&
+        if (pkt.type == 1 && next_pkt.type == 1 && next_pkt.keypadaddress == pkt.keypadaddress &&
             (next_pkt.size + pkt.size) <= 24) {
           xQueueReceive(this->vistabus_.sendQueue, &next_pkt, 0);
           memcpy(pkt.payload + pkt.size, next_pkt.payload, next_pkt.size);

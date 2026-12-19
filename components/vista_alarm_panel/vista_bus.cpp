@@ -190,6 +190,13 @@ bool VistaBus::writedirect(const char *hex_data_to_write, int size, int keypadad
   return xQueueSend(sendQueue, &sendpkt, 0) == pdPASS;
 }
 
+void VistaBus::wake_receiver() {
+  ReceivedPacket sentinel{};
+  sentinel.type = -1;
+  // A full queue needs no sentinel: the receiver has packets to wake for.
+  xQueueSend(this->receiveQueue, &sentinel, 0);
+}
+
 bool VistaBus::connected() const { return this->panel_connected_; }
 
 void VistaBus::emulate_lrr(bool enabled) { LRRemulation = enabled; }

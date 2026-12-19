@@ -87,6 +87,14 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   void set_access_code(const char *ac) { cmd_.set_access_code(ac); }
   void set_quick_arm(bool qa) { cmd_.set_quick_arm(qa); }
   void set_auiaddr(uint8_t addr) { aui_.set_device_address(addr); }
+  // Use the AUI address as this partition's keypad.  Call after
+  // set_auiaddr(), and in place of set_partition_keypad().
+  void set_keys_from_aui(uint8_t partition_id) {
+    partitions_.add_partition(partition_id, aui_.device_address());
+    partitions_.set_watch_all_program_mode(true);
+    aui_.enable_keys(partition_id);
+    cmd_.set_aui_keys(&aui_);
+  }
   void set_clocksync(bool cs) { aui_.set_auto_sync(cs); }
   // The time source for AUI panel clock sync and the set_panel_time service.
   // Optional: without one those log a warning and do nothing.

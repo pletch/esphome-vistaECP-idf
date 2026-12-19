@@ -330,8 +330,8 @@ inline constexpr int64_t K_AUI_SIGN_ON_SETTLE_US = 5LL * 1000 * 1000;
 // How long each sign-on query waits for its answer.  A write leaves only when
 // the panel polls our address (1.7-2.6 s measured, polls up to 3.1 s apart), so
 // anything near 3 s would queue a second copy while the first was still waiting,
-// and check_send_q_impl() would merge the two into one spoiled frame.  Also the
-// quiet time left after any other AUI write before signing on, for that reason.
+// wasting a try.  Also the quiet time left after any other AUI write before
+// signing on.
 inline constexpr int64_t K_AUI_SIGN_ON_REPLY_US = 6LL * 1000 * 1000;
 
 // Times each sign-on query is sent before giving up.
@@ -340,6 +340,18 @@ inline constexpr uint8_t K_AUI_SIGN_ON_TRIES = 3;
 // No packet for this long means contact with the panel was lost; the same 30 s
 // as VistaBus's connection watchdog.
 inline constexpr int64_t K_AUI_CONTACT_LOST_US = 30LL * 1000 * 1000;
+
+// --- Keys from the AUI address (keys_from_aui) ---------------------------------
+// With no keypad frame addressed to us for this long, sign on again: either the
+// last sign-on failed or the panel has dropped us.  An idle panel repeats the
+// frame about every 10 s.
+inline constexpr int64_t K_AUI_UNLISTED_RETRY_US = 60LL * 1000 * 1000;
+
+// Keys wait this long for a sign-on to finish, then are dropped: an arm or
+// disarm must not go out long after it was asked for.  Covers the settle time
+// plus a normal sign-on.
+inline constexpr int64_t K_AUI_KEYS_MAX_WAIT_US = 15LL * 1000 * 1000;
+inline constexpr uint8_t K_AUI_KEYS_QUEUE_DEPTH = 8;
 
 // --- RSSI cache --------------------------------------------------------------
 // Number of (serial, rssi) entries retained for use by the rf_messages text

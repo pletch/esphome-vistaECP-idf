@@ -11,6 +11,7 @@
 
 #include "vista_bus.h"
 #include "partition_manager.h"
+#include "aui_manager.h"
 #include <string>
 #include <cstdint>
 
@@ -65,6 +66,10 @@ class CommandWriter {
   // an access code prefix.  Disarm always requires a code regardless
   // of this setting.
   void set_quick_arm(bool enabled) { quick_arm_ = enabled; }
+
+  // Send keys through the AUI manager, from its address, instead of from a
+  // virtual keypad (keys_from_aui).  aui must outlive this object.
+  void set_aui_keys(AUIManager *aui) { aui_keys_ = aui; }
 
   // -------------------------------------------------------------------
   // Arm commands
@@ -179,6 +184,8 @@ class CommandWriter {
 
   VistaBus &bus_;                       // sole writer to the panel bus
   const PartitionManager &partitions_;  // read-only: address, sequence, armed state
+
+  AUIManager *aui_keys_{nullptr};  // sends the keys if set; not owned
 
   const char *access_code_{nullptr};  // fallback code; not owned
   bool quick_arm_{false};

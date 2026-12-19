@@ -223,6 +223,21 @@ While an alarm is in memory the keypad rotates its alarm message with others (fo
 
 In testing on a VISTA-20P, flood, fire and burglary alarms cleared within half a second of the panel resetting them where F8 is present, and 7–15 seconds after the last alarm message from the display alone, against 30 seconds with the TTL alone.
 
+### Running without a virtual keypad
+
+With `keys_from_aui: true` a single-partition system needs no virtual keypad address: the component signs on at `aui_addr` as a 6270 touchscreen does, then sends its commands from there and reads the partition's display there.
+
+```yaml
+vista_alarm_panel:
+  aui_addr: 1            # enabled in *189 with this partition as its home partition
+  keys_from_aui: true    # and no keypad_addr_#
+  default_partition: 1   # must match the home partition
+```
+
+- **One partition only**, the `default_partition`. Systems with more keep their `keypad_addr_#` settings.
+- **Everything depends on the sign-on.** Until it succeeds the partition has no display and takes no commands; a command waits up to 15 seconds for it and is then dropped with an error in the log. A failed sign-on is repeated every minute, and so is one the panel has forgotten.
+- **Experimental:** developed on one panel, a VISTA-20P with firmware 10.23. Fire and panic commands and panel programming have not been tested from an AUI address. Keep the old keypad address assigned in `*190`–`*196` until arming and disarming have been checked on your panel.
+
 ---
 
 ## YAML Configuration Reference
@@ -256,7 +271,7 @@ vista_alarm_panel:
 
 | Parameter | Required | Type | Default | Description |
 |---|---|---|---|---|
-| `keypad_addr_1` … `keypad_addr_8` | At least one required | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*197` on Vista 20P). Valid addresses are 16–23, or 31 (used on SE panels); each partition needs a different one. Set to 0 or omit to disable. Must not conflict with physical keypads. |
+| `keypad_addr_1` … `keypad_addr_8` | At least one required, unless `keys_from_aui` is on | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*197` on Vista 20P). Valid addresses are 16–23, or 31 (used on SE panels); each partition needs a different one. Set to 0 or omit to disable. Must not conflict with physical keypads. |
 | `rx_pin` | Required | PIN | — | GPIO pin for UART data receive (yellow wire from panel). GPIO 0–48. |
 | `tx_pin` | Required | PIN | — | GPIO pin for UART data transmit (green wire to panel). GPIO 0–48. |
 | `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX. Validation accepts 0–2; UART 0 is normally the logger. |
@@ -264,6 +279,7 @@ vista_alarm_panel:
 | `quickarm` | Optional | boolean | false | When true, arm commands are sent as `#N` (quick-arm) without an access code prefix. Disarm always requires a code regardless of this setting. |
 | `default_partition` | Optional | int | 1 | Main partition number. |
 | `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Panels that send the RIS status table (F8) report zones more directly still; see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined). Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). The component signs on at this address as a 6270 touchscreen does, so the panel also lists it among the partition's keypads. Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
+| `keys_from_aui` | Optional | boolean | false | Send commands from `aui_addr` and follow the display there, instead of from a virtual keypad, so no `keypad_addr_#` is needed. See [Running without a virtual keypad](#running-without-a-virtual-keypad). |
 | `aui_auto_clock_sync` | Optional | boolean | false | Automatically sync panel clock from ESPHome time. Requires `aui_addr` to be set. Initial sync occurs 2 minutes after boot, then every 6 hours. |
 | `time_id` | Optional | ID | — | The `time:` component the panel clock follows, for `aui_auto_clock_sync` and the `set_panel_time` service. Not needed when exactly one `time:` component is configured; it is used automatically. Clock sync requires a time source: with none, or with several and no `time_id`, config validation rejects it. |
 | `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. GPIO 0–48; set to -1 or omit to disable. |
@@ -292,6 +308,7 @@ vista_alarm_panel:
 `esphome config` and `esphome compile` reject settings that would build but misbehave on the device:
 
 - a keypad address outside 16–23 and 31, or the same address on two partitions;
+- `keys_from_aui: true` without an `aui_addr`, together with any `keypad_addr_#`, or with `legacy_protocol: true`;
 - the same GPIO used for more than one of `rx_pin`, `tx_pin`, `monitor_pin` and the `cc1101_*` pins, or `uart_2` equal to `uart_1` while `monitor_pin` is in use;
 - pins, UARTs, `ttl` or `rf_receiver_addr` outside the ranges in the table above;
 - a zone sensor without `partition:`;
@@ -355,7 +372,7 @@ binary_sensor:
 | Parameter | Required | Description |
 |---|---|---|
 | `zone` | Required (for zone sensors) | Panel zone number (1–128). |
-| `partition` | Required (for zone sensors) | Partition number the zone belongs to (1–8). The zone's open, bypass and alarm flags are reconciled against this partition's keypad lights only, so it should have a `keypad_addr_#`; config validation warns if it does not. |
+| `partition` | Required (for zone sensors) | Partition number the zone belongs to (1–8). The zone's open, bypass and alarm flags are reconciled against this partition's keypad lights only, so it should have a `keypad_addr_#` (or be the `keys_from_aui` partition); config validation warns if it does not. |
 | `rf_serial` | Optional | 20-bit RF device serial number (1–1048575), printed on the sensor label. Honeywell labels show a leading zero (e.g. `0231357`); write it either way — `0231357` and `231357` are equivalent. Required with `rf_loop` for both physical and emulated RF zones. |
 | `rf_loop` | Optional | RF device loop number (1–4). Required with `rf_serial`. Most devices use loop 1 (e.g. 5800PIR); 5816 uses loop 2. See the [5800 device list](https://advancedsecurityllc.com/wp-content/uploads/5800%20Wireless%20Device%20List.pdf). |
 | `emulated` | Optional | Enable zone emulation. Without RF options: emulates a hardwired zone via automatic expander board emulation (zones 9–48, or 10–17 with `legacy_protocol`; see the table below). With RF options: emulates a software-only RF zone driven by `set_zone_fault()`, which requires `rf_receiver_emulation: true`. Omit `emulated` for zones backed by a physical Honeywell sensor received via CC1101 or a monitored 5881ENH. |
@@ -423,7 +440,7 @@ binary_sensor:
     device_class: plug
 ```
 
-A partition indicator must name a partition that has a `keypad_addr_#`; it is updated only from that keypad's traffic, and config validation rejects it otherwise.
+A partition indicator must name a partition that has a `keypad_addr_#`, or be the `keys_from_aui` partition; it is updated only from that keypad's traffic, and config validation rejects it otherwise.
 
 | `status_indicator` value | Partition required | Description |
 |---|---|---|

@@ -64,6 +64,7 @@ CONF_KEYPAD6 = "keypad_addr_6"
 CONF_KEYPAD7 = "keypad_addr_7"
 CONF_KEYPAD8 = "keypad_addr_8"
 CONF_AUIADDR = "aui_addr"
+CONF_KEYS_FROM_AUI = "keys_from_aui"
 CONF_AUTOCLOCKSYNC = "aui_auto_clock_sync"
 CONF_RXPIN = "rx_pin"
 CONF_TXPIN = "tx_pin"
@@ -124,6 +125,22 @@ def keypad_address(value):
 
 
 def validate_keypads(config):
+    if config[CONF_KEYS_FROM_AUI]:
+        # The AUI address stands in for the keypad of default_partition.  The
+        # sign-on covers one partition only, so there is no mixing the two.
+        if config[CONF_AUIADDR] == 0:
+            raise cv.Invalid("keys_from_aui: true requires aui_addr (1, 2, 5, or 6).")
+        if config.get(CONF_LEGACYPROTOCOL, False):
+            raise cv.Invalid(
+                "keys_from_aui is not supported on legacy SE-series panels."
+            )
+        if any(config[key] != 0 for key in KEYPAD_ADDR_KEYS):
+            raise cv.Invalid(
+                "keys_from_aui: true replaces the keypad address of default_partition, "
+                "the only partition it can serve. Remove every keypad_addr_#, or turn "
+                "keys_from_aui off to use more than one partition."
+            )
+        return config
     used = [config[key] for key in KEYPAD_ADDR_KEYS if config[key] != 0]
     if len(used) != len(set(used)):
         raise cv.Invalid("Each partition's keypad_addr_# must be a different address.")
@@ -235,6 +252,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_KEYPAD7, default=0): keypad_address,
             cv.Optional(CONF_KEYPAD8, default=0): keypad_address,
             cv.Optional(CONF_AUIADDR, default=0): cv.int_,
+            cv.Optional(CONF_KEYS_FROM_AUI, default=False): cv.boolean,
             cv.Optional(CONF_AUTOCLOCKSYNC): cv.boolean,
             cv.Required(CONF_RXPIN): cv.int_range(min=0, max=GPIO_MAX),
             cv.Required(CONF_TXPIN): cv.int_range(min=0, max=GPIO_MAX),
@@ -394,6 +412,10 @@ async def to_code(config):
         cg.add(var.set_partition_keypad(7, config[CONF_KEYPAD7]))
     if config[CONF_KEYPAD8] != 0:
         cg.add(var.set_partition_keypad(8, config[CONF_KEYPAD8]))
+    if CONF_AUIADDR in config:
+        cg.add(var.set_auiaddr(config[CONF_AUIADDR]))
+    if config[CONF_KEYS_FROM_AUI]:
+        cg.add(var.set_keys_from_aui(config[CONF_DEFAULTPARTITION]))
     cg.add(var.initialize_partition_sensors())
     cg.add(var.set_ttl(config[CONF_TTL]))
     if CONF_QUICKARM in config:
@@ -428,8 +450,6 @@ async def to_code(config):
                 "CC1101 hardware receiver enabled (RSSI threshold: %d dBm)",
                 config[CONF_CC1101_RSSI_THRESHOLD],
             )
-    if CONF_AUIADDR in config:
-        cg.add(var.set_auiaddr(config[CONF_AUIADDR]))
     if CONF_AUTOCLOCKSYNC in config:
         cg.add(var.set_clocksync(config[CONF_AUTOCLOCKSYNC]))
     rtc = await _time_source(config)
@@ -484,6 +504,8 @@ async def to_code(config):
         (8, CONF_KEYPAD8),
     ]
     active_parts = [(p, config[c]) for p, c in keypad_map if config[c] != 0]
+    if config[CONF_KEYS_FROM_AUI]:
+        active_parts = [(config[CONF_DEFAULTPARTITION], config[CONF_AUIADDR])]
     kp_str = ", ".join(f"P{p}: {addr}" for p, addr in active_parts)
     await add_diag("Active Partitions (keypad addr)", kp_str, "mdi:alarm-panel")
 

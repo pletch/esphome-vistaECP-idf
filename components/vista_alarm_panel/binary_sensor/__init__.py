@@ -147,11 +147,10 @@ def _final_validate(config):
     # traffic.  A zone is only warned about: a direct-RF zone updates without
     # it, but its bypass and alarm flags are cleared by its partition's lights.
     partition = config.get(CONF_PARTITION)
-    if (
-        CONF_ZONE in config
-        and partition is not None
-        and hub.get(f"keypad_addr_{partition}", 0) == 0
-    ):
+    has_keypad = hub.get(f"keypad_addr_{partition}", 0) != 0 or (
+        hub.get("keys_from_aui", False) and hub.get("default_partition", 1) == partition
+    )
+    if CONF_ZONE in config and partition is not None and not has_keypad:
         _LOGGER.warning(
             "Zone %d is on partition %d, which has no keypad (keypad_addr_%d); "
             "its state will not be reconciled against that partition's lights.",
@@ -159,11 +158,7 @@ def _final_validate(config):
             partition,
             partition,
         )
-    if (
-        CONF_STATUS_SENSOR in config
-        and partition is not None
-        and hub.get(f"keypad_addr_{partition}", 0) == 0
-    ):
+    if CONF_STATUS_SENSOR in config and partition is not None and not has_keypad:
         raise cv.Invalid(
             f"partition: {partition} has no keypad (keypad_addr_{partition} is 0 or "
             "unset), so this indicator would never be updated."

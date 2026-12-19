@@ -58,6 +58,22 @@ static int zone_from_prompt(const char *p) {
   return n;
 }
 
+// True for a key frame from an AUI address (address, length, keys, checksum;
+// bit 5 of the address byte clear) with four or more digits in a row, which
+// may be a user code.
+static bool aui_keys_hold_code(const char *frame, int len) {
+  if (len < 2 || (frame[0] & 0x20) != 0)
+    return false;
+  const int end = std::min(len, static_cast<int>(static_cast<uint8_t>(frame[1])) + 1);  // checksum
+  int run = 0;
+  for (int i = 2; i < end; i++) {
+    run = static_cast<uint8_t>(frame[i]) <= 9 ? run + 1 : 0;
+    if (run >= 4)
+      return true;
+  }
+  return false;
+}
+
 // Contact ID event as text: "CID_3383: Sensor tamper on 13 is Cleared,
 // Partition 1".  Shared by the LRR sensor and the AUI event-log decode, so
 // an entry read back from the panel's log matches what the communicator
@@ -106,6 +122,10 @@ void PacketDispatcher::dispatch_one() {
   if (!bus_.read_packet(payload, size, type, src, true))
     return;
 
+  // Not a packet: woken to let the caller's loop run (or stop).
+  if (type < 0)
+    return;
+
   print_packet_(payload, type, src, size);
 #ifdef DEBUG_LOG
   if (src == 0xF2)
@@ -120,6 +140,9 @@ void PacketDispatcher::dispatch_one() {
       ESP_LOGD(TAG, "Prompt: %s", flags.prompt1);
       ESP_LOGD(TAG, "Prompt: %s", flags.prompt2);
       ESP_LOGD(TAG, "Beeps: %d", flags.beeps);
+      // With keys_from_aui the only partition is matched by the AUI address.
+      if (cfg_.aui != nullptr && cfg_.aui->keys_enabled() && flags.partition != 0)
+        cfg_.aui->on_keypad_frame_listed();
       if (cfg_.partitions != nullptr && cfg_.zones != nullptr)
         cfg_.partitions->process_status_flags(flags, *cfg_.zones, cfg_.ttl);
       // HITSTAR: panel requests acknowledgment via a "*" keypress.
@@ -574,7 +597,11 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
   // (arm, disarm, bypass) or 80 EC (the code check, which then repeats the
   // code as 0x60 + each digit).  Everything after the marker prints as **,
   // the checksum included: it would give away the digits' sum.
+  //
+  // Keys sent from an AUI address (keys_from_aui, or a touchscreen's console)
+  // can hold a code as well: with four digits in a row, they all print as **.
   const bool from_aui = source == PacketType::AUI && type != 0;
+  const bool key_code = from_aui && aui_keys_hold_code(cbuf, len);
   bool masking = false;
   for (int c = 0; c < len && pos + 4 < sizeof(hex); c++) {
     const auto b = static_cast<uint8_t>(cbuf[c]);
@@ -584,7 +611,7 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
     }
     pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "%02X ", b));
     const auto prev = c > 0 ? static_cast<uint8_t>(cbuf[c - 1]) : 0;
-    masking = from_aui && b == 0xEC && (prev == 0x80 || prev == 0x88);
+    masking = (from_aui && b == 0xEC && (prev == 0x80 || prev == 0x88)) || (key_code && c == 1);
   }
   if (abbr && pos + 4 < sizeof(hex))
     pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "..."));
@@ -742,8 +769,9 @@ void PacketDispatcher::log_aui_traffic_(const char *payload, int size, int type)
     if ((p[0] & 0x20) == 0) {
       char keys[2 * 16 + 1];
       size_t k = 0;
+      const bool code = aui_keys_hold_code(payload, size);
       for (int i = 2; i < end && k + 2 < sizeof(keys); i++) {
-        keys[k++] = aui_key_char(p[i]);
+        keys[k++] = code && p[i] <= 9 ? '*' : aui_key_char(p[i]);
         keys[k++] = ' ';
       }
       keys[k > 0 ? k - 1 : 0] = '\0';

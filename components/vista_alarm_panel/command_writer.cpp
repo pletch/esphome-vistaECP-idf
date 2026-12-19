@@ -114,7 +114,8 @@ bool CommandWriter::send_keys_(const char *data, int size, int partition_id, uin
     keylog[0] = '\0';
   }
 
-  const bool ok = bus_.write(data, size, addr, seq);
+  // The AUI manager keeps its own sequence, shared with its queries.
+  const bool ok = aui_keys_ != nullptr ? aui_keys_->queue_keys(data, size, bus_) : bus_.write(data, size, addr, seq);
   if (ok) {
     ESP_LOGI(TAG, "Bus write partition %d (addr 0x%02X): [%s] (%d byte(s))", partition_id, addr, keylog, size);
   } else {

@@ -9,10 +9,13 @@
 
 #pragma once
 
-#include "vista_bus.h"                                // VistaBus
-#include "zone_manager.h"                             // ZoneManager
-#include "helper_structs.h"                           // AUIDevice, AUIRequest, PanelClock
+#include "vista_bus.h"       // VistaBus
+#include "zone_manager.h"    // ZoneManager
+#include "helper_structs.h"  // AUIDevice, AUIRequest, PanelClock
+#include "esp_timer.h"
 #include "esphome/components/time/real_time_clock.h"  // time::RealTimeClock, ESPTime
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include <atomic>
 #include <cstdint>
 
@@ -32,6 +35,9 @@ namespace esphome::alarm_panel {
 //   - Sign-on, as a 6270 touchscreen does it: ask for this address's home
 //     partition, then select it.  The panel then counts the address among
 //     the partition's keypads.  Other AUI writes wait until it is over.
+//   - With keys_from_aui, send the partition's keys from this address, so it
+//     needs no virtual keypad.  Keys and queries share one sequence counter,
+//     which only this class advances.
 //   - Periodic panel clock request (every 6 hours when auto_sync is on).
 //   - Panel time response decode: compare with RTC; push correction if
 //     drift exceeds 60 seconds.
@@ -54,7 +60,9 @@ namespace esphome::alarm_panel {
 //   4. Optionally call request_time_sync() as an ESPHome service.
 //
 // Thread safety:
-//   All methods must be called from the processReceiveQueue FreeRTOS task.
+//   All methods must be called from the processReceiveQueue FreeRTOS task,
+//   except request_time_sync() and queue_keys(), which any task may call, and
+//   the configuration methods, which run before that task exists.
 // -----------------------------------------------------------------------
 class AUIManager {
  public:
@@ -72,6 +80,11 @@ class AUIManager {
   // When true, the panel time is requested every 6 hours and
   // corrected if the drift exceeds 60 seconds.
   void set_auto_sync(bool enabled);
+
+  // Send the keys of this partition from the AUI address.  The sign-on must
+  // then give the same partition, and is repeated until the panel addresses
+  // its keypad frames to us.
+  void enable_keys(uint8_t partition);
 
   // -------------------------------------------------------------------
   // Main loop — call each iteration of the receive task
@@ -111,6 +124,14 @@ class AUIManager {
   // AUI sequence counters are only ever touched by that one task.
   void request_time_sync() { time_sync_requested_.store(true); }
 
+  // Hand over ASCII keys, as for VistaBus::write(), to be sent by the next
+  // tick().  Callable from any task.  False if they don't fit or too many
+  // are waiting.  They are dropped if no sign-on succeeds in time.
+  bool queue_keys(const char *keys, int size, VistaBus &bus);
+
+  // A keypad (F7) frame was addressed to us, so the panel has us signed on.
+  void on_keypad_frame_listed() { sign_on_.listed = esp_timer_get_time(); }
+
   // Apply a zone-fault bitmap the panel pushed unprompted -- record 03 of
   // its F8 status table (see PacketDispatcher::handle_f8_status_).  Byte n,
   // bit b is zone 8n + b + 1.  Works with or without an AUI address.
@@ -130,6 +151,7 @@ class AUIManager {
   // Read back configuration for dump_config().
   uint8_t device_address() const { return device_.address; }
   bool auto_sync() const { return clock_.auto_sync; }
+  bool keys_enabled() const { return keys_partition_ != 0; }
 
  private:
   // -------------------------------------------------------------------
@@ -145,6 +167,12 @@ class AUIManager {
   // An 0x5x reply addressed to us while a sign-on query is in flight.
   // reply_seq is payload[7]; sum and data are as decoded by on_f2_packet_().
   void on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f2data, uint8_t data_len, VistaBus &bus);
+
+  // End an attempt that did not work.
+  void fail_sign_on_();
+
+  // Send the keys that are waiting, once signed on; drop any too old.
+  void send_queued_keys_(VistaBus &bus, int64_t now);
 
   // True from when a sign-on is wanted until it succeeds or is given up.
   // All other AUI writes hold off meanwhile.
@@ -206,6 +234,9 @@ class AUIManager {
   PanelClock clock_;    // next_sync timestamp, auto_sync flag
   AUIRequest request_;  // pending flag, issue timestamp
   AUISignOn sign_on_;   // sign-on progress
+
+  uint8_t keys_partition_{0};          // partition whose keys we send; 0 = none
+  QueueHandle_t keys_queue_{nullptr};  // AUIKeys, from any task to tick()
 
   // When a clock or zone-fault write was last queued.
   int64_t last_write_{0};

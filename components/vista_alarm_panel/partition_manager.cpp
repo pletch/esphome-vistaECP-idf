@@ -209,7 +209,25 @@ void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneMa
   }
 }
 
+// Another partition's frames say nothing about the one being programmed, so
+// only a frame that shares a keypad with the program-mode one ends it.
+void PartitionManager::watch_program_mode_(const StatusFlags &flags) {
+  if (flags.program_mode) {
+    for (int i = 0; i < 4; i++)
+      program_mode_keypads_[i] = static_cast<uint8_t>(flags.keypad[i]);
+    last_program_mode_ = true;
+    return;
+  }
+  for (int i = 0; i < 4; i++) {
+    if ((program_mode_keypads_[i] & static_cast<uint8_t>(flags.keypad[i])) != 0)
+      last_program_mode_ = false;
+  }
+}
+
 int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager &zones, int64_t ttl) {
+  if (watch_all_program_mode_)
+    watch_program_mode_(flags);
+
   if (flags.partition == 0) {
     ESP_LOGW(TAG, "No keypad associated with received partition. Skipping.");
     return -1;
@@ -242,7 +260,8 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
 
   // Cache program_mode for in_program_mode() accessor used by the
   // receive task to suppress AUI writes during panel programming.
-  last_program_mode_ = flags.program_mode;
+  if (!watch_all_program_mode_)
+    last_program_mode_ = flags.program_mode;
 
   // --- Display lines and beeps ---
   update_display_lines_(kpi, flags);

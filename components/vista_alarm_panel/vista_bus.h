@@ -119,6 +119,10 @@ class VistaBus {
   // protocol encoding.  type=0 bypasses the normal encoding path.
   bool writedirect(const char *hex_data_to_write, int size, int keypadaddress, int sequence);
 
+  // Unblock a task waiting in read_packet(), from any task.  It gets an empty
+  // packet of type -1.
+  void wake_receiver();
+
   // Returns true if a valid panel data frame was received within the last 30 s.
   bool connected() const;
 

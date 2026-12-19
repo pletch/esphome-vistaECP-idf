@@ -38,6 +38,8 @@ vista_alarm_panel:
   # For Vista128,Vista250 commercial panels, ensure the address used is setup as an AUI keypad in program #93,
   # device programming. Omission of the parameter or a value of zero disables AUI handling.
   aui_addr: "0"
+  # keys_from_aui: "true"  # Single partition only: send commands from aui_addr instead of a virtual keypad, and comment
+                           # out keypad_addr_1 above. See "Running without a virtual keypad" in the README.
   aui_auto_clock_sync: "false"  # Automatically periodically sync panel clock using esphome clock time.
                                # Useful for automatically pushing correct time to touchpad displays.
 

@@ -118,6 +118,13 @@ struct AUIRequest {
   int64_t last_sent{0};  // when any query was last issued; rate limiting
 };
 
+// Keys waiting for AUIManager to send them; see AUIManager::queue_keys().
+struct AUIKeys {
+  char keys[24]{};
+  uint8_t size{0};
+  int64_t time{0};  // when they were asked for
+};
+
 // AUI sign-on progress; see AUIManager::tick_sign_on_().
 struct AUISignOn {
   enum class Step : uint8_t {
@@ -132,7 +139,9 @@ struct AUISignOn {
   int64_t sent{0};           // when the query in flight was last queued
   int64_t contact{0};        // when the panel was first heard, or heard again
   int64_t last_tick{0};      // gap detection
+  int64_t listed{0};         // last keypad frame addressed to us
   bool heard{false};         // the panel is being heard
+  bool signed_on{false};     // the last sign-on worked, and contact has held since
   bool program_mode{false};  // as of the last tick, to see it end
 };
 

@@ -130,6 +130,11 @@ class PartitionManager {
   // writes during panel programming.
   bool in_program_mode() const { return last_program_mode_; }
 
+  // Read program mode from keypad frames addressed to other keypads too.
+  // For keys_from_aui: our own address gets none until it is signed on,
+  // which must wait for program mode to end.
+  void set_watch_all_program_mode(bool watch) { watch_all_program_mode_ = watch; }
+
   void publish_initial_states();
 
  private:
@@ -221,6 +226,12 @@ class PartitionManager {
   // Exposed via in_program_mode() so the receive task can suppress AUI
   // writes without accessing StatusFlags directly.
   bool last_program_mode_{false};
+
+  // See set_watch_all_program_mode().  The mask is that of the last frame
+  // seen in program mode.
+  void watch_program_mode_(const StatusFlags &flags);
+  bool watch_all_program_mode_{false};
+  uint8_t program_mode_keypads_[4]{};
 };
 
 }  // namespace esphome::alarm_panel
