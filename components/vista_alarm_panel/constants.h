@@ -322,6 +322,25 @@ inline constexpr int64_t K_ALARM_STEADY_MIN_US = 8'000'000LL;
 // The fault list does not change fast enough for the traffic to be worth it.
 inline constexpr int64_t K_AUI_ZONE_QUERY_MIN_INTERVAL_US = 15LL * 1000 * 1000;
 
+// --- AUI sign-on (see AUIManager::tick_sign_on_) -------------------------------
+// Wait after the panel is first heard, or heard again, before signing on: long
+// enough for a keypad frame to show whether it is in program mode.
+inline constexpr int64_t K_AUI_SIGN_ON_SETTLE_US = 5LL * 1000 * 1000;
+
+// How long each sign-on query waits for its answer.  A write leaves only when
+// the panel polls our address (1.7-2.6 s measured, polls up to 3.1 s apart), so
+// anything near 3 s would queue a second copy while the first was still waiting,
+// and check_send_q_impl() would merge the two into one spoiled frame.  Also the
+// quiet time left after any other AUI write before signing on, for that reason.
+inline constexpr int64_t K_AUI_SIGN_ON_REPLY_US = 6LL * 1000 * 1000;
+
+// Times each sign-on query is sent before giving up.
+inline constexpr uint8_t K_AUI_SIGN_ON_TRIES = 3;
+
+// No packet for this long means contact with the panel was lost; the same 30 s
+// as VistaBus's connection watchdog.
+inline constexpr int64_t K_AUI_CONTACT_LOST_US = 30LL * 1000 * 1000;
+
 // --- RSSI cache --------------------------------------------------------------
 // Number of (serial, rssi) entries retained for use by the rf_messages text
 // sensor.  8 is enough for typical home deployments without rapid eviction.

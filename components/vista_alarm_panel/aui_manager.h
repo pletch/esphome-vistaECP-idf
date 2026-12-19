@@ -21,14 +21,17 @@ namespace esphome::alarm_panel {
 // AUIManager
 //
 // Owns all AUI (Advanced User Interface) protocol interactions with the
-// Honeywell Vista panel: panel clock synchronization and zone-fault
-// queries via the F2 packet sub-protocol.
+// Honeywell Vista panel: sign-on, panel clock synchronization and
+// zone-fault queries via the F2 packet sub-protocol.
 //
 // The AUI bus uses a separate addressing and sequencing scheme from the
 // standard ECP keypad protocol.  All writes go through VistaBus::writedirect
 // (raw hex, no key translation) rather than VistaBus::write.
 //
 // Responsibilities:
+//   - Sign-on, as a 6270 touchscreen does it: ask for this address's home
+//     partition, then select it.  The panel then counts the address among
+//     the partition's keypads.  Other AUI writes wait until it is over.
 //   - Periodic panel clock request (every 6 hours when auto_sync is on).
 //   - Panel time response decode: compare with RTC; push correction if
 //     drift exceeds 60 seconds.
@@ -62,6 +65,7 @@ class AUIManager {
   // Set the AUI device address and initialize sequence1 to
   // (0x20 | addr). Call before any other method.  A zero address
   // disables all AUIoperations (every method guards on device_.address != 0).
+  // A nonzero one is signed on once the panel is heard.
   void set_device_address(uint8_t addr);
 
   // Enable or disable automatic panel clock synchronization.
@@ -73,8 +77,8 @@ class AUIManager {
   // Main loop — call each iteration of the receive task
   // -------------------------------------------------------------------
 
-  // Expire timed-out zone-fault requests and trigger periodic clock
-  // synchronization when due.
+  // Drive the sign-on, expire timed-out zone-fault requests and trigger
+  // periodic clock synchronization when due.
   //
   // in_program_mode — suppresses AUI writes while the panel is in
   //                   programming mode.
@@ -128,6 +132,24 @@ class AUIManager {
   bool auto_sync() const { return clock_.auto_sync; }
 
  private:
+  // -------------------------------------------------------------------
+  // Sign-on
+  // -------------------------------------------------------------------
+
+  // Start, retry or give up on the sign-on, as due.
+  void tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now);
+
+  // Queue the query for the current step.
+  void send_sign_on_(VistaBus &bus);
+
+  // An 0x5x reply addressed to us while a sign-on query is in flight.
+  // reply_seq is payload[7]; sum and data are as decoded by on_f2_packet_().
+  void on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f2data, uint8_t data_len, VistaBus &bus);
+
+  // True from when a sign-on is wanted until it succeeds or is given up.
+  // All other AUI writes hold off meanwhile.
+  bool signing_on_() const { return sign_on_.due || sign_on_.step != AUISignOn::Step::IDLE; }
+
   // -------------------------------------------------------------------
   // AUI bus writes
   // -------------------------------------------------------------------
@@ -183,6 +205,10 @@ class AUIManager {
   AUIDevice device_;    // address, sequence1, sequence2
   PanelClock clock_;    // next_sync timestamp, auto_sync flag
   AUIRequest request_;  // pending flag, issue timestamp
+  AUISignOn sign_on_;   // sign-on progress
+
+  // When a clock or zone-fault write was last queued.
+  int64_t last_write_{0};
 
   // Set by the first on_zone_status_push(); from then on the pushed
   // bitmap is the only zone-fault source and get_zone_faults_() is a no-op.

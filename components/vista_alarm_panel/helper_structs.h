@@ -118,6 +118,24 @@ struct AUIRequest {
   int64_t last_sent{0};  // when any query was last issued; rate limiting
 };
 
+// AUI sign-on progress; see AUIManager::tick_sign_on_().
+struct AUISignOn {
+  enum class Step : uint8_t {
+    IDLE,    // nothing in flight
+    HOME,    // asked for the home partition
+    SELECT,  // asked to select it
+  };
+  Step step{Step::IDLE};
+  bool due{false};           // a sign-on is wanted, as soon as it may be sent
+  uint8_t tries{0};          // sends of the query in flight
+  char home{0};              // home partition as the panel gave it, ASCII digit
+  int64_t sent{0};           // when the query in flight was last queued
+  int64_t contact{0};        // when the panel was first heard, or heard again
+  int64_t last_tick{0};      // gap detection
+  bool heard{false};         // the panel is being heard
+  bool program_mode{false};  // as of the last tick, to see it end
+};
+
 struct EmulatedRFReceiver {
   uint8_t address{0};
 };

@@ -24,6 +24,7 @@ void AUIManager::set_device_address(uint8_t addr) {
   // sequence1 encodes the address in the lower 5 bits with bit 5 set,
   device_.address = addr;
   device_.sequence1 = 0x20 | addr;
+  sign_on_.due = addr != 0;
 }
 
 void AUIManager::set_auto_sync(bool enabled) { clock_.auto_sync = enabled; }
@@ -41,10 +42,11 @@ void AUIManager::advance_sequence2_() {
 // ---------------------------------------------------------------------------
 // Tick — called each iteration of the processReceiveQueue task loop
 //
-// Handles two time-driven responsibilities:
-//   1. Request timeout: if a zone-fault query has not been answered within
+// Handles three time-driven responsibilities:
+//   1. Sign-on; see tick_sign_on_().  Clock writes wait until it is over.
+//   2. Request timeout: if a zone-fault query has not been answered within
 //      6 seconds, mark it as no longer pending so a new one can be issued.
-//   2. Periodic clock sync: if auto_sync is enabled and the next-sync time
+//   3. Periodic clock sync: if auto_sync is enabled and the next-sync time
 //      has been reached, request the panel time.
 //
 // in_program_mode — prevents AUI requests during panel programming.
@@ -61,6 +63,10 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
     request_.pending = false;
   }
 
+  tick_sign_on_(bus, in_program_mode, now);
+  if (signing_on_())
+    return;  // both clock jobs below stay due
+
   // A time set requested by the set_panel_time service.
   if (time_sync_requested_.exchange(false))
     set_panel_time_(bus, in_program_mode, rtc);
@@ -71,6 +77,126 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
     // Advance next sync by 6 hours regardless of whether the request
     // succeeded — avoids a tight retry loop if the panel is busy.
     clock_.next_sync += static_cast<int64_t>(6) * 60 * 60 * 1000 * 1000;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sign-on
+//
+// A 6270 sends two queries whenever it starts, and repeats the second when
+// program mode ends:
+//
+//   k 0D "CC"    -> FE "1"   this address's home partition
+//   k 0E "EC=1"  -> FE       select it; the answer carries no data
+//
+// Until then the panel answers an AUI address's queries but leaves it out of
+// the partition's keypads: its bit is missing from the F7 address mask, and
+// keys sent from it are acknowledged and ignored (VISTA-20P 10.23, December
+// 2026).
+//
+// Sent once the panel is first heard, after lost contact (it may have
+// restarted) and when program mode ends; never during program mode.
+//
+// The low three bits of a reply's payload[7] repeat those of the query's
+// sequence2 (2703 of 2705 replies in the captures), which is how a late
+// answer to some older query is told from ours.
+// ---------------------------------------------------------------------------
+
+void AUIManager::tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now) {
+  if (device_.address == 0)
+    return;
+
+  // Lost contact shows as a gap between ticks: the receive task blocks until
+  // a packet arrives, so it seldom gets to see connected() go false.
+  const bool gap = sign_on_.last_tick != 0 && now - sign_on_.last_tick > K_AUI_CONTACT_LOST_US;
+  sign_on_.last_tick = now;
+  if (gap || !bus.connected())
+    sign_on_.heard = false;
+  if (!bus.connected())
+    return;
+  if (!sign_on_.heard) {
+    sign_on_.heard = true;
+    sign_on_.contact = now;
+    sign_on_.step = AUISignOn::Step::IDLE;
+    sign_on_.due = true;
+  }
+
+  const bool program_mode_ended = sign_on_.program_mode && !in_program_mode;
+  sign_on_.program_mode = in_program_mode;
+  if (in_program_mode) {
+    // Drop a sign-on in flight; it starts over when program mode ends.
+    sign_on_.step = AUISignOn::Step::IDLE;
+    return;
+  }
+  if (program_mode_ended)
+    sign_on_.due = true;
+
+  if (sign_on_.step != AUISignOn::Step::IDLE) {
+    if (now - sign_on_.sent < K_AUI_SIGN_ON_REPLY_US)
+      return;
+    if (sign_on_.tries < K_AUI_SIGN_ON_TRIES) {
+      send_sign_on_(bus);
+      return;
+    }
+    ESP_LOGW(TAG, "AUI sign-on at address %d: no usable answer to the %s query after %d tries; giving up.",
+             device_.address, sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition",
+             K_AUI_SIGN_ON_TRIES);
+    sign_on_.step = AUISignOn::Step::IDLE;
+    return;
+  }
+
+  // Start only with nothing else of ours outstanding: packets queued together
+  // for one address are merged into one frame.
+  if (!sign_on_.due || now - sign_on_.contact < K_AUI_SIGN_ON_SETTLE_US || request_.pending ||
+      (last_write_ != 0 && now - last_write_ < K_AUI_SIGN_ON_REPLY_US))
+    return;
+  sign_on_.due = false;
+  sign_on_.step = AUISignOn::Step::HOME;
+  sign_on_.tries = 0;
+  send_sign_on_(bus);
+}
+
+void AUIManager::send_sign_on_(VistaBus &bus) {
+  advance_sequence2_();
+  const char seq = static_cast<char>(device_.sequence2);
+  if (sign_on_.step == AUISignOn::Step::HOME) {
+    const char bytes[6] = {0, seq, 0x6B, 0x0D, 0x43, 0x43};
+    bus.writedirect(bytes, sizeof(bytes), device_.address, device_.sequence1);
+  } else {
+    const char bytes[8] = {0, seq, 0x6B, 0x0E, 0x45, 0x43, static_cast<char>(0xF5), sign_on_.home};
+    bus.writedirect(bytes, sizeof(bytes), device_.address, device_.sequence1);
+  }
+  device_.sequence1 += 0x40;
+  sign_on_.tries++;
+  sign_on_.sent = esp_timer_get_time();
+  ESP_LOGD(TAG, "AUI sign-on: %s query sent (try %d).",
+           sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition", sign_on_.tries);
+}
+
+void AUIManager::on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f2data, uint8_t data_len,
+                                   VistaBus &bus) {
+  if ((reply_seq & 0x07) != (device_.sequence2 & 0x07))
+    return;  // a late answer to an older query
+
+  if (sum == 0 && data_len > 0 && static_cast<uint8_t>(f2data[0]) == 0xFD) {
+    ESP_LOGW(TAG, "AUI sign-on at address %d: the panel answered the %s query with error \"%s\"; giving up.",
+             device_.address, sign_on_.step == AUISignOn::Step::HOME ? "home partition" : "select partition",
+             &f2data[1]);
+    sign_on_.step = AUISignOn::Step::IDLE;
+    return;
+  }
+
+  // Any other answer is left for the timeout, which asks again.
+  if (sign_on_.step == AUISignOn::Step::HOME) {
+    if (sum == 1 && data_len == 1 && f2data[0] >= '1' && f2data[0] <= '8') {
+      sign_on_.home = f2data[0];
+      sign_on_.step = AUISignOn::Step::SELECT;
+      sign_on_.tries = 0;
+      send_sign_on_(bus);
+    }
+  } else if (sum == 1 && data_len == 0) {
+    ESP_LOGI(TAG, "AUI signed on at address %d, partition %c.", device_.address, sign_on_.home);
+    sign_on_.step = AUISignOn::Step::IDLE;
   }
 }
 
@@ -259,6 +385,11 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
 
   // --- Dispatch by type-sum ---
 
+  // Sign-on answers have sum 1, or 0 for an error, so nothing below takes
+  // them for a clock or zone answer.
+  if (sign_on_.step != AUISignOn::Step::IDLE && target == device_.address)
+    on_sign_on_reply_(static_cast<uint8_t>(payload[7]), sum, f2data, data_len, bus);
+
   // Panel time response — compare with RTC and optionally correct.
   if (sum == 20 && target == device_.address)
     handle_panel_time_response_(f2data, data_len, rtc, bus);
@@ -352,11 +483,18 @@ void AUIManager::request_panel_time_(VistaBus &bus, bool in_program_mode) {
 
   bus.writedirect(bytes, 6, device_.address, device_.sequence1);
   device_.sequence1 += 0x40;
+  last_write_ = esp_timer_get_time();
 }
 
 void AUIManager::set_panel_time_(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc) {
   if (in_program_mode || device_.address == 0)
     return;
+  if (signing_on_()) {
+    // A clock answer that arrived after a sign-on fell due: tick() sends
+    // the correction once that is over.
+    time_sync_requested_.store(true);
+    return;
+  }
   if (rtc == nullptr) {
     ESP_LOGW(TAG, "No time source configured (time_id); cannot set panel time.");
     return;
@@ -382,10 +520,13 @@ void AUIManager::set_panel_time_(VistaBus &bus, bool in_program_mode, time::Real
 
   bus.writedirect(bytes, 21, device_.address, device_.sequence1);
   device_.sequence1 += 0x40;
+  last_write_ = esp_timer_get_time();
 }
 
 void AUIManager::get_zone_faults_(VistaBus &bus) {
-  if (device_.address == 0 || request_.pending)
+  // The panel repeats its fault broadcast, so a query skipped for the
+  // sign-on is asked again soon after it.
+  if (device_.address == 0 || request_.pending || signing_on_())
     return;
 
   // Yield to the expander/RF relay.  requestF1() and writedirect()
@@ -428,6 +569,7 @@ void AUIManager::get_zone_faults_(VistaBus &bus) {
   request_.pending = true;
   request_.time = esp_timer_get_time();
   request_.last_sent = request_.time;
+  last_write_ = request_.time;
   ESP_LOGD(TAG, "Zone fault query sent.");
 }
 
