@@ -804,9 +804,12 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
       type_str = "Partition";
       break;
     case 2:
+    case 3:
       // A bare number: a count or the configuration counter (which
       // program mode raises), depending on the query; the dispatcher's
-      // AUI decode names it.
+      // AUI decode names it.  The panel puts two FE markers before most
+      // of them and three before the event-log count ("k EI=0;EJ=14;Ca",
+      // December 2026 capture: FE FE FE "100").
       type_str = "Count";
       break;
     case 4:
