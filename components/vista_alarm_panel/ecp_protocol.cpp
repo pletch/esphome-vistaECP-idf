@@ -10,6 +10,7 @@
 #include "ecp_protocol.h"
 
 #include <algorithm>
+#include "hal/uart_ll.h"
 #include "vista_bus.h"
 #include "expander_map.h"
 
@@ -114,6 +115,23 @@ static bool mark_pulse_edge_arrived(uint32_t timeout_ms) {
   return notified != k_tx_window_timer_sentinel;
 }
 
+// Load one mark-pulse byte straight into the UART transmit FIFO.
+//
+// The byte must start within a fraction of a bit (208 us) of the panel's edge:
+// one bit late, its start bit lands in address 0's slot and its address bit in
+// the next address's, so the panel polls devices that never asked.
+// uart_write_bytes() runs from flash, and after a quiet spell its code may have
+// to be fetched back into the cache first: measured on vistaTS (ESP32-P4) at
+// about 111-116 us after idle and up to 215 us.  This runs from IRAM instead.
+//
+// Relies on the transmit FIFO being empty, which the uart_wait_tx_done() at the
+// top of mark_pulse_() ensures, and on nothing else writing to this UART during
+// the pulse.  noinline keeps the code in IRAM rather than folded into the
+// (flash-resident) caller.
+static void IRAM_ATTR __attribute__((noinline)) load_pulse_byte(uart_dev_t *hw, uint8_t byte) {
+  uart_ll_write_txfifo(hw, &byte, 1);
+}
+
 // Send the ECP address pulse mark for 'address' on the given UART.
 //
 // The ECP addressing scheme encodes the keypad address as a one-hot bitmask
@@ -164,6 +182,9 @@ void VistaECP::mark_pulse_(int uart_num, uint8_t address) {
   constexpr uint32_t k_first_edge_wait_ms = 8;
   constexpr uint32_t k_next_edge_wait_ms = 4;
 
+  // Pulse bytes go straight into the FIFO (see load_pulse_byte()).
+  uart_dev_t *const hw = UART_LL_GET_HW(uart_num);
+
   // Written as a lambda so every exit below shares the one parity-restore path
   // at the bottom; an early return here must never leave parity disabled.
   auto send_pulse_bytes = [&]() {
@@ -177,7 +198,7 @@ void VistaECP::mark_pulse_(int uart_num, uint8_t address) {
                static_cast<unsigned>(k_first_edge_wait_ms), static_cast<unsigned>(address));
       return;
     }
-    uart_write_bytes(port, &snd_data[0], 1);
+    load_pulse_byte(hw, static_cast<uint8_t>(snd_data[0]));
 
     // Nothing further to send.  Returning now instead of blocking through two
     // more edge windows matters for two reasons: this runs on the
@@ -194,7 +215,7 @@ void VistaECP::mark_pulse_(int uart_num, uint8_t address) {
     if (!mark_pulse_edge_arrived(k_next_edge_wait_ms))
       return;
     if (snd_data[1] != 0)
-      uart_write_bytes(port, &snd_data[1], 1);
+      load_pulse_byte(hw, static_cast<uint8_t>(snd_data[1]));
 
     if (snd_data[2] == 0)
       return;
@@ -202,7 +223,7 @@ void VistaECP::mark_pulse_(int uart_num, uint8_t address) {
     // Wait for the third rising edge and send the third byte.
     if (!mark_pulse_edge_arrived(k_next_edge_wait_ms))
       return;
-    uart_write_bytes(port, &snd_data[2], 1);
+    load_pulse_byte(hw, static_cast<uint8_t>(snd_data[2]));
   };
 
   send_pulse_bytes();
