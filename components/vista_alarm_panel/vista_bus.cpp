@@ -400,6 +400,32 @@ void VistaBus::cache_baud_clock() {
   ESP_LOGD(TAG, "ECP baud switching armed: sclk=%lu Hz", static_cast<unsigned long>(sclk_freq));
 }
 
+// See the declaration in vista_bus.h.
+void VistaBus::set_baud_fast(uart_port_t port, bool standard) {
+  if (!baud_fast_valid) {
+    // Clock never resolved.  Correctness first: fall back to the driver.
+    uart_set_baudrate(port, standard ? K_ECP_BAUD_STANDARD : K_ECP_BAUD_LEGACY);
+    return;
+  }
+
+  const uint32_t baud = standard ? K_ECP_BAUD_STANDARD : K_ECP_BAUD_LEGACY;
+
+  portENTER_CRITICAL(&baud_mux);
+  // On parts whose UART clock divider sits in a clock controller shared
+  // with other peripherals (SOC_PERIPH_CLK_CTRL_SHARED: only the ESP32-P4
+  // as of IDF 6.1), the write must hold the RCC lock.  Elsewhere it needs
+  // none.  This is what IDF 5.x's HP_UART_SRC_CLK_ATOMIC() expanded to;
+  // IDF 6 removed that macro and its header, so it is spelled out here.
+  // Nesting the RCC lock inside baud_mux is safe: nothing else ever takes
+  // baud_mux, so there is no lock-ordering pair to invert.
+#if SOC_PERIPH_CLK_CTRL_SHARED
+  PERIPH_RCC_ATOMIC() { uart_ll_set_baudrate(UART_LL_GET_HW(port), baud, baud_sclk_freq); }
+#else
+  uart_ll_set_baudrate(UART_LL_GET_HW(port), baud, baud_sclk_freq);
+#endif
+  portEXIT_CRITICAL(&baud_mux);
+}
+
 // ---------------------------------------------------------------------------
 // rx_tx_task — primary FreeRTOS task
 // ---------------------------------------------------------------------------
