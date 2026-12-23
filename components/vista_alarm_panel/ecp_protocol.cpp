@@ -1196,6 +1196,7 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
 //   type byte:     0xF1 = zone data; anything else = poll response
 //
 // Sync to the resolved receiver address byte, then read the frame body.
+// Forwards nothing when that address never turns up.
 // source is always 0xFB on success.
 void VistaECP::dispatch_ext_fb(uint32_t val, uint8_t header) {
   uint8_t data[K_RF_ZONE_MESSAGE_LENGTH + 1];
@@ -1240,7 +1241,19 @@ void VistaECP::dispatch_ext_fb(uint32_t val, uint8_t header) {
   while (data[0] != req_addr && n < K_MONITOR_SYNC_MAX_SKIP) {
     rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
     n++;
+    // Nothing buffered and the panel has already sent another poll: this one
+    // went unanswered, and the next bytes belong to that poll's reader.
+    // Clearing no bits only peeks at the notification value; it stays pending.
+    if (rx_bytes <= 0 && ulTaskNotifyValueClear(nullptr, 0) != 0)
+      break;
   }
+
+  // No address byte, so no reply to read.  An F1 can go unanswered: a mark pulse
+  // sent one bit late by some device puts its start bit in address 0's slot, and
+  // the panel polls a receiver that never asked.  Reading on regardless took the
+  // next device's reply and counted it as a checksum failure.
+  if (data[0] != req_addr)
+    return;
 
   rcvd_ext_pkt.payload[0] = data[0];
 
