@@ -58,11 +58,48 @@ constexpr uint8_t expander_address_from_poll_bit(uint8_t poll_bit) {
   return 0;
 }
 
+// First byte of an expander's answer to an F7 status poll: F0 normally, F4 while
+// the module's own tamper is open.  Seen on a real 4219; a real 4229 sent F0.
+// The byte does not name the expander.
+constexpr bool is_expander_status_start(uint8_t value) { return value == 0xF0 || value == 0xF4; }
+
 // A zone's bit within its expander's status bytes: first zone of the block
 // at bit 7, last at bit 0.
 constexpr uint8_t expander_zone_bit(uint16_t zone) { return static_cast<uint8_t>(0x80u >> ((zone - 1u) & 0x07u)); }
 
-// The table above, checked at compile time.
+// An expander's answer to an F1 poll: address, sequence byte, body, checksum.
+// The high nibble of the sequence byte gives the kind of answer:
+//
+//   3x  zone report, 5 bytes in all: 07 31 00 E8 E0
+//   1x  nothing to report, 3 bytes:  07 14 E5
+//   Fx  sent as the panel restarts, 5 bytes: 07 F4 04 00 01
+//
+// In a zone report, bits 7-5 of the second body byte are the zone's position
+// in the block; the last zone reads 0 there and has 1 in the first body byte.
+// Bit 3 is an open loop and bit 4 a shorted one.  Neither set is a normal loop.
+// Position 9 is the module's own tamper, not a zone.  Frames are from a real
+// 4229 and a real 4219 on V20P panels.
+//
+// The status reply to an F7 poll maps shorted zones in its first body byte and
+// open ones in its second: F0 34 01 BE 1D is zone 48 shorted, 41 and 43-47 open.
+inline constexpr uint8_t K_EXPANDER_ZONE_REPORT = 0x30;
+inline constexpr uint8_t K_EXPANDER_SHORT_REPLY = 0x10;
+inline constexpr uint8_t K_EXPANDER_LOOP_FAULT = 0x18;
+
+struct ExpanderReport {
+  uint16_t zone;  // 0 if the frame reports no zone
+  bool open;
+};
+
+constexpr ExpanderReport decode_expander_report(uint8_t address, uint8_t sequence, uint8_t b2, uint8_t b3) {
+  const uint16_t first_zone = expander_first_zone(address);
+  const uint16_t position = static_cast<uint16_t>((b3 >> 5) + (b2 << 3));
+  if (first_zone == 0 || (sequence & 0xF0) != K_EXPANDER_ZONE_REPORT || position < 1 || position > 8)
+    return {0, false};
+  return {static_cast<uint16_t>(first_zone + position - 1), (b3 & K_EXPANDER_LOOP_FAULT) != 0};
+}
+
+// The tables above, checked at compile time.
 static_assert(expander_address_for_zone(8) == 0 && expander_address_for_zone(9) == 7 &&
                   expander_address_for_zone(16) == 7 && expander_address_for_zone(17) == 8 &&
                   expander_address_for_zone(48) == 11 && expander_address_for_zone(49) == 0,
@@ -76,5 +113,27 @@ static_assert(expander_address_from_poll_bit(0x02) == 7 && expander_address_from
               "expander poll bits");
 static_assert(expander_zone_bit(9) == 0x80 && expander_zone_bit(15) == 0x02 && expander_zone_bit(16) == 0x01,
               "expander zone bits");
+static_assert(decode_expander_report(7, 0x31, 0x00, 0xE8).zone == 15 &&
+                  decode_expander_report(7, 0x31, 0x00, 0xE8).open &&
+                  decode_expander_report(7, 0x34, 0x01, 0x08).zone == 16 &&
+                  decode_expander_report(7, 0x34, 0x01, 0x08).open &&
+                  decode_expander_report(7, 0xF4, 0x04, 0x00).zone == 0,
+              "real 4229 frames");
+static_assert(
+    decode_expander_report(11, 0x31, 0x00, 0x48).zone == 42 && decode_expander_report(11, 0x31, 0x00, 0x48).open &&
+        decode_expander_report(11, 0x34, 0x00, 0x40).zone == 42 && !decode_expander_report(11, 0x34, 0x00, 0x40).open &&
+        decode_expander_report(11, 0x31, 0x01, 0x08).zone == 48 && decode_expander_report(11, 0x31, 0x01, 0x08).open &&
+        decode_expander_report(11, 0x31, 0x01, 0x00).zone == 48 && !decode_expander_report(11, 0x31, 0x01, 0x00).open &&
+        decode_expander_report(11, 0x31, 0x01, 0x10).zone == 48 && decode_expander_report(11, 0x31, 0x01, 0x10).open &&
+        decode_expander_report(11, 0x31, 0x01, 0x28).zone == 0,
+    "real 4219 frames; the last is its module tamper");
+static_assert(decode_expander_report(11, 0x35, 0x00, 0x50).zone == 42 &&
+                  decode_expander_report(11, 0x35, 0x00, 0x50).open &&
+                  !decode_expander_report(11, 0x30, 0x00, 0x40).open &&
+                  decode_expander_report(11, 0x30, 0x01, 0x00).zone == 48 &&
+                  !decode_expander_report(11, 0x30, 0x01, 0x00).open &&
+                  decode_expander_report(7, 0x30, 0x00, 0x00).zone == 0 &&
+                  decode_expander_report(1, 0x30, 0x00, 0x50).zone == 0,
+              "emulated expander frames, and no zone");
 
 }  // namespace esphome::alarm_panel

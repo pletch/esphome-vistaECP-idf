@@ -229,10 +229,10 @@ class ZoneManager {
   // Packet decode — called by PacketDispatcher
   // -------------------------------------------------------------------
 
-  // Decode a 4-byte FA expander packet (green-wire monitor, type==1,
-  // src==0xFA, size==4).  Updates the open state of the resolved zone
-  // and publishes its sensors.
-  void on_expander_zone_packet(const char *payload, int size);
+  // Decode a 5-byte FA expander packet (green-wire monitor, type==1,
+  // src==0xFA, size==5).  Updates the open state of the resolved zone
+  // and publishes its sensors.  Returns false if the checksum failed.
+  bool on_expander_zone_packet(const char *payload, int size);
 
   // Decode a K_RF_ZONE_MESSAGE_LENGTH-byte FB RF receiver packet (green-wire
   // monitor, type==1, src==0xFB).  Validates the two's-complement

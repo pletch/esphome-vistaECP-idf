@@ -481,18 +481,20 @@ void ZoneManager::set_faults_pushed(bool on) {
 // FA expander packet decode
 //
 // Called by PacketDispatcher when a green-wire (type==1) FA packet of exactly
-// 4 bytes arrives from the monitor task.  Decodes zone number from the
-// expander address byte and zone-within-expander bits, then updates state.
+// 5 bytes arrives from the monitor task.  Validates the checksum, decodes the
+// zone number from the expander address byte and zone-within-expander bits,
+// then updates state.
 //
 // Packet layout (from protocol reverse engineering in the original):
 //   payload[0] — expander address (0x07–0x0B)
-//   payload[2] — zone-within-expander index bits
-//   payload[3] — bit 5 = open/closed (1=open), upper bits = zone sub-index
+//   payload[1] — sequence byte; its high nibble is the kind of reply
+//   payload[2..3] — zone and loop state; see decode_expander_report()
+//   payload[4] — two's-complement checksum
 // ---------------------------------------------------------------------------
 
-void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
-  if (size != K_FA_EXT_ZONE_MESSAGE_LENGTH)
-    return;
+bool ZoneManager::on_expander_zone_packet(const char *payload, int size) {
+  if (size != K_FA_EXT_ZONE_MESSAGE_LENGTH || !valid_chksum_two(payload, 0, size))
+    return false;
 
   ZoneMutexGuard guard(zone_mutex_);
 
@@ -503,16 +505,17 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
   const uint8_t b2 = static_cast<uint8_t>(payload[2]);
   const uint8_t b3 = static_cast<uint8_t>(payload[3]);
 
-  const uint16_t first_zone = expander_first_zone(addr);
-  if (first_zone == 0) {
+  if (expander_first_zone(addr) == 0) {
     ESP_LOGW(TAG, "FA packet: unrecognized expander address 0x%02X", addr);
-    return;
+    return true;
   }
-  // Position in the block from bits 7-5 of byte 3 (the block's last zone
-  // reads 0, with byte 2 = 1 adding the 8).
-  const int z = ((b3 >> 5) & 0x07) + (first_zone - 1) + (b2 << 3);
-
-  const bool open = (b3 >> 4) & 0x01;
+  const ExpanderReport report = decode_expander_report(addr, static_cast<uint8_t>(payload[1]), b2, b3);
+  if (report.zone == 0) {
+    ESP_LOGD(TAG, "FA packet from expander %d reports no zone", addr);
+    return true;
+  }
+  const int z = report.zone;
+  const bool open = report.open;
   Zone *zt = get_zone(static_cast<uint16_t>(z));
   if (zt != nullptr && zt->active) {
     const int64_t now = esp_timer_get_time();
@@ -529,6 +532,7 @@ void ZoneManager::on_expander_zone_packet(const char *payload, int size) {
     ESP_LOGD(TAG, "FA expander zone %d: %s", z, open ? "open" : "closed");
 #endif
   }
+  return true;
 }
 
 // ---------------------------------------------------------------------------

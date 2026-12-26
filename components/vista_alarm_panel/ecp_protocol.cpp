@@ -1148,10 +1148,14 @@ void VistaECP::dispatch_ext_f9(uint32_t val, uint8_t header) {
 //
 // When type == 0xF1:
 //   Identify the target expander address from the bit-mask, sync to that address
-//   byte on the expansion bus, read 3 body bytes, and forward with source 0xFA.
+//   byte on the expansion bus, read the rest of the 3- or 5-byte reply, and
+//   forward with source 0xFA.  Forwards nothing when that address never turns
+//   up.  On an SE panel only the 3 body bytes are read: whether an SE expander
+//   sends a checksum is not confirmed by any capture.
 //
 // Otherwise:
-//   Sync to 0xF0, read 5 body bytes, and forward with source 0xFA.
+//   Sync to the status start byte (F0 or F4), read the body, and forward with
+//   source 0xFA.
 void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
   uint8_t data[7];
   ReceivedPacket rcvd_ext_pkt{};
@@ -1174,29 +1178,67 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
              static_cast<uint8_t>(val >> 8));
 
     // Sync to the expander's address byte on the expansion bus.
+    // Noise bytes can come ahead of the reply while the expander starts up, so
+    // up to four are skipped, but at most two reads may time out.
     uint8_t n = 0;
-    while (data[0] != req_addr && n < 2) {
+    while (data[0] != req_addr && n < (legacy ? 2 : 4)) {
       rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
-      n++;
+      n += (!legacy && rx_bytes <= 0) ? 2 : 1;
+      // As in dispatch_ext_fb(): another poll is already pending, so the next
+      // bytes belong to its reader.  Not on SE, where notifications also mark
+      // line breaks.
+      if (!legacy && rx_bytes <= 0 && ulTaskNotifyValueClear(nullptr, 0) != 0)
+        break;
+    }
+
+    // No address byte, so no reply to read.
+    if (data[0] != req_addr) {
+      ESP_LOGD(TAG, "Expander %d: no usable reply to zone poll (first byte 0x%02X, last 0x%02X)", req_addr, header,
+               data[0]);
+      return;
     }
 
     rcvd_ext_pkt.payload[0] = data[0];
-    int res =
-        this->get_packet(&rcvd_ext_pkt, data, 1, 3, vistabus_.ext_uart_num, pdMS_TO_TICKS(K_UART_DELAY), sizeof(data));
+    int start = 1;
+    int body_len = 3;
+    if (!legacy) {
+      // The sequence byte says how much follows; see expander_map.h.  Reading
+      // the longer form for a short reply would take the next device's bytes.
+      if (this->get_packet(&rcvd_ext_pkt, data, 1, 1, vistabus_.ext_uart_num, pdMS_TO_TICKS(K_UART_DELAY),
+                           sizeof(data)) != 1)
+        return;
+      start = 2;
+      if ((data[0] & 0xF0) == esphome::alarm_panel::K_EXPANDER_SHORT_REPLY)
+        body_len = 1;
+    }
+    int res = this->get_packet(&rcvd_ext_pkt, data, start, body_len, vistabus_.ext_uart_num,
+                               pdMS_TO_TICKS(K_UART_DELAY), sizeof(data));
     if (res > 0) {
       rcvd_ext_pkt.source = 0xFA;
       xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(10));
     }
   } else {
-    // Non-zone-data FA packet: sync to 0xF0 start byte, then read 5-byte body.
+    // Non-zone-data FA packet: sync to the start byte, then read the body.
+    const auto is_start = [legacy](uint8_t value) {
+      return legacy ? value == 0xF0 : esphome::alarm_panel::is_expander_status_start(value);
+    };
     uint8_t n = 0;
-    while (data[0] != 0xF0 && n < 2) {
+    while (!is_start(data[0]) && n < (legacy ? 2 : 4)) {
       rx_bytes = uart_read_bytes(vistabus_.ext_uart_num, data, 1, pdMS_TO_TICKS(K_UART_DELAY));
-      n++;
+      n += (!legacy && rx_bytes <= 0) ? 2 : 1;
+      if (!legacy && rx_bytes <= 0 && ulTaskNotifyValueClear(nullptr, 0) != 0)
+        break;
+    }
+
+    // No start byte, so no reply to read.  An SE panel still forwards what it
+    // got, for the log: its reply format is not confirmed.
+    if (!legacy && !is_start(data[0])) {
+      ESP_LOGD(TAG, "Expander status poll: no usable reply (first byte 0x%02X, last 0x%02X)", header, data[0]);
+      return;
     }
 
     rcvd_ext_pkt.payload[0] = data[0];
-    this->get_packet(&rcvd_ext_pkt, data, 1, 5, vistabus_.ext_uart_num, pdMS_TO_TICKS(50), sizeof(data));
+    this->get_packet(&rcvd_ext_pkt, data, 1, legacy ? 5 : 4, vistabus_.ext_uart_num, pdMS_TO_TICKS(50), sizeof(data));
     rcvd_ext_pkt.source = 0xFA;
     xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));
   }

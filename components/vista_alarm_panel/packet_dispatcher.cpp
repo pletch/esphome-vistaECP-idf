@@ -186,10 +186,11 @@ void PacketDispatcher::dispatch_one() {
   }
   // Green-wire packets (type 1) come from expansion devices and RF receivers.
   else if (type == 1) {
-    if (src == 0xFA && size == K_FA_EXT_ZONE_MESSAGE_LENGTH) {
-      // Wired expansion module zone packet.
-      if (cfg_.zones != nullptr)
-        cfg_.zones->on_expander_zone_packet(payload, size);
+    if (src == 0xFA && size == K_FA_EXT_ZONE_MESSAGE_LENGTH && static_cast<uint8_t>(payload[0]) < 0xF0) {
+      // Wired expansion module zone packet.  The status reply (F0 or F4) is the
+      // same length and is not decoded.
+      if (cfg_.zones != nullptr && !cfg_.zones->on_expander_zone_packet(payload, size))
+        note_chksum_failure_("expander zone packet");
     } else if (src == 0xFB && size == K_RF_ZONE_MESSAGE_LENGTH) {
       // RF receiver zone packet — empty return signals checksum failure.
       if (cfg_.zones != nullptr) {
