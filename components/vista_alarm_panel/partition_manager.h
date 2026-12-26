@@ -217,6 +217,7 @@ class PartitionManager {
   // K_PANEL_BATTERY_HOLD_US after the last such frame, counting only time
   // spent with every partition disarmed.
   bool current_bat_state_{false};
+  bool current_ac_state_{false};  // not updated by program-mode frames
   int64_t bat_seen_time_{0};
 
   // Timestamp of the last force-refresh cycle (every 5 minutes).

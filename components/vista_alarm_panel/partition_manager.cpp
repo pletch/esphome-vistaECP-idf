@@ -345,6 +345,11 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     zones.touch_zone_time(zone_no);
   }
 
+  // Program-mode frames leave the AC bit clear with the power on (VISTA-20P
+  // rev 10, December 2026 capture), so keep the last known AC state.
+  if (!flags.program_mode)
+    current_ac_state_ = flags.ac_power;
+
   // --- Derive current light and system states ---
   LightStates current = decode_light_states_(flags);
 
@@ -467,8 +472,9 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   LightStates s;
 
   // Start from a known baseline each call — nothing carries over from last
-  // tick except bat, which is held in current_bat_state_.
-  s.ac = flags.ac_power;
+  // tick except ac and bat, which are held in current_ac_state_ and
+  // current_bat_state_.
+  s.ac = current_ac_state_;
   s.ready = flags.ready;
   s.chime = flags.chime;
   s.bypass = flags.bypass;
@@ -493,12 +499,12 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
     }
   }
 
-  // Trouble is a derived flag: no AC, or battery issue, or device check.
-  s.trouble = !s.ac || s.check;
-
   // Low battery is not carried by every frame, so use the held value (see
   // process_status_flags()) so publish_light_states compares consistently.
   s.bat = current_bat_state_;
+
+  // Trouble is a derived flag: no AC, low battery, or device check.
+  s.trouble = !s.ac || s.bat || s.check;
 
   return s;
 }
