@@ -25,15 +25,18 @@ namespace esphome::alarm_panel {
 // 1 << (address - 6).  Within a block, status bytes carry the first zone at
 // bit 7 and the last at bit 0.
 //
-// The legacy SE expander (single expander, address 1, zones 10-17) is laid
-// out differently and is handled where it is used.
+// An SE panel has a single expander, at address 1 with zones 10-17.  Its replies
+// are laid out as on a V20P, so they are decoded here.  Its polls name no
+// address, and its emulation is handled where it is used.
 
 inline constexpr uint8_t K_EXPANDER_FIRST_ADDRESS = 7;
 inline constexpr uint8_t K_EXPANDER_LAST_ADDRESS = 11;
 inline constexpr uint16_t K_EXPANDER_FIRST_ZONE = 9;
 inline constexpr uint16_t K_EXPANDER_LAST_ZONE = 48;
+inline constexpr uint8_t K_SE_EXPANDER_ADDRESS = 1;
+inline constexpr uint16_t K_SE_EXPANDER_FIRST_ZONE = 10;
 
-// Expander address carrying a zone, or 0 if no expander carries it.
+// V20P expander address carrying a zone, or 0 if no expander carries it.
 constexpr uint8_t expander_address_for_zone(uint16_t zone) {
   if (zone < K_EXPANDER_FIRST_ZONE || zone > K_EXPANDER_LAST_ZONE)
     return 0;
@@ -41,8 +44,10 @@ constexpr uint8_t expander_address_for_zone(uint16_t zone) {
 }
 
 // First zone of an expander's block, or 0 for an address that is not an
-// expander.
+// expander.  Address 1 is the SE expander; a V20P never polls one there.
 constexpr uint16_t expander_first_zone(uint8_t address) {
+  if (address == K_SE_EXPANDER_ADDRESS)
+    return K_SE_EXPANDER_FIRST_ZONE;
   if (address < K_EXPANDER_FIRST_ADDRESS || address > K_EXPANDER_LAST_ADDRESS)
     return 0;
   return static_cast<uint16_t>(K_EXPANDER_FIRST_ZONE + 8 * (address - K_EXPANDER_FIRST_ADDRESS));
@@ -78,7 +83,8 @@ constexpr uint8_t expander_zone_bit(uint16_t zone) { return static_cast<uint8_t>
 // in the block; the last zone reads 0 there and has 1 in the first body byte.
 // Bit 3 is an open loop and bit 4 a shorted one.  Neither set is a normal loop.
 // Position 9 is the module's own tamper, not a zone.  Frames are from a real
-// 4229 and a real 4219 on V20P panels.
+// 4229 and a real 4219 on V20P panels; the same 4219 on an SE panel sent the
+// same layout, checksum included.
 //
 // The status reply to an F7 poll maps shorted zones in its first body byte and
 // open ones in its second: F0 34 01 BE 1D is zone 48 shorted, 41 and 43-47 open.
@@ -105,7 +111,7 @@ static_assert(expander_address_for_zone(8) == 0 && expander_address_for_zone(9) 
                   expander_address_for_zone(48) == 11 && expander_address_for_zone(49) == 0,
               "expander zone ranges");
 static_assert(expander_first_zone(7) == 9 && expander_first_zone(11) == 41 && expander_first_zone(6) == 0 &&
-                  expander_first_zone(12) == 0,
+                  expander_first_zone(12) == 0 && expander_first_zone(1) == 10,
               "expander first zones");
 static_assert(expander_address_from_poll_bit(0x02) == 7 && expander_address_from_poll_bit(0x20) == 11 &&
                   expander_address_from_poll_bit(0x01) == 0 && expander_address_from_poll_bit(0x40) == 0 &&
@@ -133,7 +139,18 @@ static_assert(decode_expander_report(11, 0x35, 0x00, 0x50).zone == 42 &&
                   decode_expander_report(11, 0x30, 0x01, 0x00).zone == 48 &&
                   !decode_expander_report(11, 0x30, 0x01, 0x00).open &&
                   decode_expander_report(7, 0x30, 0x00, 0x00).zone == 0 &&
-                  decode_expander_report(1, 0x30, 0x00, 0x50).zone == 0,
+                  decode_expander_report(2, 0x30, 0x00, 0x50).zone == 0,
               "emulated expander frames, and no zone");
+static_assert(decode_expander_report(1, 0x34, 0x00, 0x28).zone == 10 &&
+                  decode_expander_report(1, 0x34, 0x00, 0x28).open &&
+                  decode_expander_report(1, 0x31, 0x00, 0x20).zone == 10 &&
+                  !decode_expander_report(1, 0x31, 0x00, 0x20).open &&
+                  decode_expander_report(1, 0x31, 0x01, 0x08).zone == 17 &&
+                  decode_expander_report(1, 0x31, 0x01, 0x08).open &&
+                  decode_expander_report(1, 0xF1, 0x04, 0x00).zone == 0,
+              "real 4219 frames on an SE panel");
+static_assert(decode_expander_report(1, 0x30, 0x00, 0x30).zone == 10 &&
+                  decode_expander_report(1, 0x30, 0x00, 0x30).open && !decode_expander_report(1, 0x30, 0x00, 0x20).open,
+              "emulated SE expander frames");
 
 }  // namespace esphome::alarm_panel

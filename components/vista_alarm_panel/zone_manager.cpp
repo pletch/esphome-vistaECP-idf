@@ -486,7 +486,7 @@ void ZoneManager::set_faults_pushed(bool on) {
 // then updates state.
 //
 // Packet layout (from protocol reverse engineering in the original):
-//   payload[0] — expander address (0x07–0x0B)
+//   payload[0] — expander address (0x07–0x0B, or 0x01 on an SE panel)
 //   payload[1] — sequence byte; its high nibble is the kind of reply
 //   payload[2..3] — zone and loop state; see decode_expander_report()
 //   payload[4] — two's-complement checksum

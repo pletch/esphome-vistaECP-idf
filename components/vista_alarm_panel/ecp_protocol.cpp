@@ -1150,8 +1150,8 @@ void VistaECP::dispatch_ext_f9(uint32_t val, uint8_t header) {
 //   Identify the target expander address from the bit-mask, sync to that address
 //   byte on the expansion bus, read the rest of the 3- or 5-byte reply, and
 //   forward with source 0xFA.  Forwards nothing when that address never turns
-//   up.  On an SE panel only the 3 body bytes are read: whether an SE expander
-//   sends a checksum is not confirmed by any capture.
+//   up.  An SE expander's reply is read as 5 bytes; a real 4219 on an SE panel
+//   sent the checksum every time.
 //
 // Otherwise:
 //   Sync to the status start byte (F0 or F4), read the body, and forward with
@@ -1200,7 +1200,8 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
 
     rcvd_ext_pkt.payload[0] = data[0];
     int start = 1;
-    int body_len = 3;
+    // SE: sequence byte, two body bytes and the checksum.
+    int body_len = legacy ? 4 : 3;
     if (!legacy) {
       // The sequence byte says how much follows; see expander_map.h.  Reading
       // the longer form for a short reply would take the next device's bytes.
@@ -1231,7 +1232,7 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
     }
 
     // No start byte, so no reply to read.  An SE panel still forwards what it
-    // got, for the log: its reply format is not confirmed.
+    // got, for the log.
     if (!legacy && !is_start(data[0])) {
       ESP_LOGD(TAG, "Expander status poll: no usable reply (first byte 0x%02X, last 0x%02X)", header, data[0]);
       return;
