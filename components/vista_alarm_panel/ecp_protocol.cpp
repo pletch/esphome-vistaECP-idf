@@ -1239,7 +1239,7 @@ void VistaECP::dispatch_ext_fa(uint32_t val, uint8_t header, bool legacy) {
     }
 
     rcvd_ext_pkt.payload[0] = data[0];
-    this->get_packet(&rcvd_ext_pkt, data, 1, legacy ? 5 : 4, vistabus_.ext_uart_num, pdMS_TO_TICKS(50), sizeof(data));
+    this->get_packet(&rcvd_ext_pkt, data, 1, 4, vistabus_.ext_uart_num, pdMS_TO_TICKS(50), sizeof(data));
     rcvd_ext_pkt.source = 0xFA;
     xQueueSend(vistabus_.receiveQueue, &rcvd_ext_pkt, pdMS_TO_TICKS(0));
   }
