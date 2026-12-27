@@ -21,6 +21,7 @@
 #include "panel_text.h"
 #include "translation.h"
 #include "helper_funcs.h"
+#include "expander_map.h"
 #include "LRR_strings.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -499,6 +500,22 @@ void PacketDispatcher::handle_lrr_packet_(const char *payload, int size) {
     cfg_.lrr_sensor->process(msg);
 }
 
+// On an SE panel a device asks to be polled by sending a byte with only its own
+// address bit clear (addresses 0-7): FD is address 1, the zone expander.  It
+// arrives in the keypad time slot, but SE keys are 5-bit values, 1F or lower.
+// Returns the address, or -1 if the byte is not a request.
+static constexpr int se_poll_request_address(uint8_t value) {
+  for (int address = 0; address < 8; address++) {
+    if (value == static_cast<uint8_t>(~(1u << address)))
+      return address;
+  }
+  return -1;
+}
+static_assert(se_poll_request_address(0xFD) == 1 && se_poll_request_address(0xFE) == 0 &&
+                  se_poll_request_address(0x7F) == 7 && se_poll_request_address(0xFF) == -1 &&
+                  se_poll_request_address(0x1F) == -1 && se_poll_request_address(0x98) == -1,
+              "SE poll requests");
+
 // ---------------------------------------------------------------------------
 // Packet logging
 //
@@ -523,6 +540,11 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
   // unrelated and is left at CONFIG_LOG_DEFAULT_LEVEL_ERROR, so testing
   // it here would suppress every packet line in every build.
   const bool is_chksum_fail = (source == PacketType::CHKSUM_FAIL);
+
+  // A byte or two of noise can come ahead of a request, so look at the last one.
+  const int request_address = (type == 1 && source == PacketType::LEGACY_PROTOCOL && len > 0)
+                                  ? se_poll_request_address(static_cast<uint8_t>(cbuf[len - 1]))
+                                  : -1;
 
   // 8 bytes is the widest tag ("KPDL" plus margin for future additions).
   char device[8];
@@ -556,7 +578,13 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
       snprintf(device, sizeof(device), "KPD");
       break;
     case PacketType::LEGACY_PROTOCOL:
-      snprintf(device, sizeof(device), "KPDL");
+      if (request_address < 0) {
+        snprintf(device, sizeof(device), "KPDL");
+      } else if (request_address == K_SE_EXPANDER_ADDRESS) {
+        snprintf(device, sizeof(device), "EXP");
+      } else {
+        snprintf(device, sizeof(device), "EXT");
+      }
       break;
     case PacketType::LONG_RANGE_RADIO:
       snprintf(device, sizeof(device), "LRR");
@@ -618,7 +646,9 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
     pos += static_cast<size_t>(snprintf(hex + pos, sizeof(hex) - pos, "..."));
   hex[pos] = '\0';
 
-  if (is_chksum_fail) {
+  if (request_address >= 0) {
+    ESP_LOGD(TAG, "%s %s poll request, address %d", s2, hex, request_address);
+  } else if (is_chksum_fail) {
     ESP_LOGE(TAG, "%s %s", s2, hex);
   } else {
     ESP_LOGD(TAG, "%s %s", s2, hex);
