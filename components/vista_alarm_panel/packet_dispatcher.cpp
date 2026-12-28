@@ -85,6 +85,9 @@ static void format_cid(char *msg, size_t n, uint8_t qual, int c, int data, uint8
     qual_str = (qual == 3) ? " is Cleared" : "";
   } else if (c == 570) {
     qual_str = (qual == 1) ? " is Active" : " is Cleared";
+  } else if (c >= 500) {
+    // Disables, bypasses, tests and log events: 1 = new event, 3 = restore.
+    qual_str = (qual == 3) ? " is Cleared" : "";
   } else {
     qual_str = (qual == 1) ? " is Restored" : "";
   }
