@@ -55,8 +55,8 @@ class CommandWriter {
   // Configuration — call during setup before any command method
   // -------------------------------------------------------------------
 
-  // Stored access code used as fallback when the caller does not
-  // supply one, or supplies an invalid one.  Must point to a
+  // Stored access code, used when the caller does not supply one.  A
+  // supplied code that is not 4 digits is refused.  Must point to a
   // null-terminated string that remains valid for the lifetime of
   // this object (typically a string literal or a member of
   // VistaESPHome).
@@ -67,6 +67,10 @@ class CommandWriter {
   // of this setting.
   void set_quick_arm(bool enabled) { quick_arm_ = enabled; }
 
+  // When true (the default), disarm() without a code is refused.  When
+  // false, it uses the stored access code.
+  void set_require_disarm_code(bool required) { require_disarm_code_ = required; }
+
   // Send keys through the AUI manager, from its address, instead of from a
   // virtual keypad (keys_from_aui).  aui must outlive this object.
   void set_aui_keys(AUIManager *aui) { aui_keys_ = aui; }
@@ -75,10 +79,10 @@ class CommandWriter {
   // Arm commands
   //
   // partition_id — logical partition number (1–8).
-  // code         — 4-digit numeric access code.  If empty or invalid,
-  //                the stored access_code_ is used instead.  If
-  //                quick_arm_ is true the code is not needed and may
-  //                be omitted.
+  // code         — 4-digit numeric access code.  If empty, the stored
+  //                access_code_ is used instead; if malformed, the
+  //                command is refused.  If quick_arm_ is true the code
+  //                is not needed and may be omitted.
   //
   // All arm methods silently return false and log a warning if the
   // partition is already armed, to avoid re-arming a live panel.
@@ -94,6 +98,7 @@ class CommandWriter {
   // Disarm
   //
   // Always requires a valid 4-digit code.  quick_arm_ has no effect.
+  // An empty code is refused unless set_require_disarm_code(false).
   // Returns true if the command was enqueued successfully.
   // -------------------------------------------------------------------
 
@@ -158,9 +163,9 @@ class CommandWriter {
   // -------------------------------------------------------------------
 
   // Validate and resolve the effective 4-digit code into resolved_out.
-  // Tries supplied first, falls back to access_code_.
+  // Uses supplied, or access_code_ if supplied is empty.
   // resolved_out receives exactly 4 chars with NO null terminator.
-  // Returns false and logs an error if neither source is valid.
+  // Returns false and logs if that code is not 4 digits.
   bool resolve_code_(const std::string &supplied, char resolved_out[4]) const;
 
   // Validate the partition id and look up its keypad address and
@@ -189,6 +194,7 @@ class CommandWriter {
 
   const char *access_code_{nullptr};  // fallback code; not owned
   bool quick_arm_{false};
+  bool require_disarm_code_{true};
 };
 
 }  // namespace esphome::alarm_panel

@@ -275,8 +275,9 @@ vista_alarm_panel:
 | `rx_pin` | Required | PIN | — | GPIO pin for UART data receive (yellow wire from panel). GPIO 0–48. |
 | `tx_pin` | Required | PIN | — | GPIO pin for UART data transmit (green wire to panel). GPIO 0–48. |
 | `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX. Validation accepts 0–2; UART 0 is normally the logger. |
-| `access_code` | Optional | string | `""` | Alarm code for arming/disarming. Typically defined in `secrets.yaml`. |
+| `access_code` | Optional | string | `""` | Alarm code used when a command is sent without one. Disarming without a code also needs `require_disarm_code: false`. Typically defined in `secrets.yaml`. |
 | `quickarm` | Optional | boolean | false | When true, arm commands are sent as `#N` (quick-arm) without an access code prefix. Disarm always requires a code regardless of this setting. |
+| `require_disarm_code` | Optional | boolean | true | When true, a disarm sent without a code is refused. That includes the keypad card's `D` button and a single `D` keypress. Set to false to use `access_code` for those instead; anyone who can press the button can then disarm. A code that is not 4 digits is always refused. |
 | `default_partition` | Optional | int | 1 | Main partition number. |
 | `aui_addr` | Optional | int | 0 | AUI address from panel field `*189`. Enables faster zone closure reporting for hardwired zones and panel clock sync. Panels that send the RIS status table (F8) report zones more directly still; see [How zone and alarm state is determined](#how-zone-and-alarm-state-is-determined). Valid values: 1, 2, 5, 6 (0 = disabled). Must not conflict with physical touchpads or Total Connect 2.0 (address 2). The component signs on at this address as a 6270 touchscreen does, so the panel also lists it among the partition's keypads. Older Vista 20 firmware only supports addresses 1 and 2; newer firmware supports 1, 2, 5, 6. |
 | `keys_from_aui` | Optional | boolean | false | Send commands from `aui_addr` and follow the display there, instead of from a virtual keypad, so no `keypad_addr_#` is needed. See [Running without a virtual keypad](#running-without-a-virtual-keypad). |
@@ -515,7 +516,7 @@ The component registers the following services in Home Assistant under the ESPHo
 |---|---|---|
 | `alarm_keypress` | `keys` (string) | Send keypad key presses to the default partition. |
 | `alarm_keypress_partition` | `keys` (string), `partition` (int) | Send keypad key presses to a specific partition. |
-| `alarm_disarm` | `code` (string), `partition` (int) | Disarm the specified partition using the given access code. |
+| `alarm_disarm` | `code` (string), `partition` (int) | Disarm the specified partition using the given 4-digit access code. An empty code is refused unless `require_disarm_code: false` is set. |
 | `alarm_arm_home` | `partition` (int) | Arm the partition in Stay mode. |
 | `alarm_arm_night` | `partition` (int) | Arm the partition in Night mode. |
 | `alarm_arm_away` | `partition` (int) | Arm the partition in Away mode. |

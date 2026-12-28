@@ -22,7 +22,9 @@ static constexpr const char *TAG = "vista-cmd";
 
 // Resolve and validate the effective access code.
 //
-// Priority: supplied code > stored access_code_.
+// A supplied code is used as is, or refused if it is not 4 digits.  The stored
+// access_code_ is used only when no code was supplied: falling back to it for
+// a malformed one would let a mistyped code disarm the panel.
 // Returns true and populates resolved_out (exactly 4 chars, no null
 // terminator — callers are responsible for their own buffer sizing) when a
 // valid 4-digit numeric code is available.  Returns false otherwise.
@@ -44,7 +46,11 @@ bool CommandWriter::resolve_code_(const std::string &supplied, char resolved_out
   // the buffer while the other held a pointer into it.  Copy straight
   // out of the source instead; this also drops two std::string
   // constructions per arm/disarm.
-  if (supplied.length() == 4 && is_four_digits(supplied.c_str())) {
+  if (!supplied.empty()) {
+    if (supplied.length() != 4 || !is_four_digits(supplied.c_str())) {
+      ESP_LOGW(TAG, "Command refused: the supplied code is not 4 digits.");
+      return false;
+    }
     memcpy(resolved_out, supplied.c_str(), 4);
     return true;
   }
@@ -228,6 +234,11 @@ bool CommandWriter::disarm(int partition_id, const std::string &code) {
   uint8_t addr, seq;
   if (!resolve_partition_(partition_id, addr, seq))
     return false;
+
+  if (require_disarm_code_ && code.empty()) {
+    ESP_LOGW(TAG, "Disarm refused: no code was supplied and require_disarm_code is on.");
+    return false;
+  }
 
   // Disarm always requires a real code — quick arm is not applicable.
   char resolved[4];

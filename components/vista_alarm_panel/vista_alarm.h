@@ -86,6 +86,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
 
   void set_access_code(const char *ac) { cmd_.set_access_code(ac); }
   void set_quick_arm(bool qa) { cmd_.set_quick_arm(qa); }
+  void set_require_disarm_code(bool required) { cmd_.set_require_disarm_code(required); }
   void set_auiaddr(uint8_t addr) { aui_.set_device_address(addr); }
   // Use the AUI address as this partition's keypad.  Call after
   // set_auiaddr(), and in place of set_partition_keypad().

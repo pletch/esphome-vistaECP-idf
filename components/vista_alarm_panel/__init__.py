@@ -75,6 +75,7 @@ CONF_INVERT_RX = "invert_rx"
 CONF_INVERT_MONITOR = "invert_monitor"
 CONF_TTL = "ttl"
 CONF_QUICKARM = "quickarm"
+CONF_REQUIRE_DISARM_CODE = "require_disarm_code"
 CONF_LRR = "lrr_supervisor"
 CONF_RFR = "rf_receiver_emulation"
 CONF_RFRADDR = "rf_receiver_addr"
@@ -265,6 +266,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_INVERT_MONITOR, default=True): cv.boolean,
             cv.Optional(CONF_TTL, default=30): cv.int_range(min=1, max=3600),
             cv.Optional(CONF_QUICKARM): cv.boolean,
+            cv.Optional(CONF_REQUIRE_DISARM_CODE, default=True): cv.boolean,
             cv.Optional(CONF_LRR): cv.boolean,
             cv.Optional(CONF_RFR): cv.boolean,
             cv.Optional(CONF_RFRADDR, default=0): cv.int_range(min=0, max=7),
@@ -420,6 +422,7 @@ async def to_code(config):
     cg.add(var.set_ttl(config[CONF_TTL]))
     if CONF_QUICKARM in config:
         cg.add(var.set_quick_arm(config[CONF_QUICKARM]))
+    cg.add(var.set_require_disarm_code(config[CONF_REQUIRE_DISARM_CODE]))
     if CONF_LRR in config:
         cg.add(var.set_lrr_supervisor(config[CONF_LRR]))
     if CONF_RFR in config:
