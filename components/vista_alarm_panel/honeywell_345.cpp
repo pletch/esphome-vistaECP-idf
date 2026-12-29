@@ -4,6 +4,7 @@
 // Licensed under the GNU Lesser General Public License v2.1.
 // See COPYING.LESSER in the project root for details.
 
+#include "esphome/core/defines.h"
 #include "honeywell_345.h"
 #include "app_constants.h"
 

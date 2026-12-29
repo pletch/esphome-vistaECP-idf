@@ -178,6 +178,8 @@ An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwar
        components: [vista_alarm_panel]
    ```
 
+   The bus code is in a separate repo, [honeywell-ecp-bus](https://github.com/pletch/honeywell-ecp-bus), which ESPHome downloads when it builds. There is nothing to install.
+
 5. **Edit the `vista_alarm_panel:` section** of the YAML to match your panel, pin assignments, and desired partitions.
 
 6. **Flash the ESP32** using `esphome run your-config.yaml`.

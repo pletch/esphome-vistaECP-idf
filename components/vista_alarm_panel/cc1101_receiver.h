@@ -15,7 +15,7 @@
 #include "app_constants.h"
 #include "driver/rmt_rx.h"
 #include "honeywell_345.h"
-#include "vista_bus.h"
+#include "ecp_bus/vista_bus.h"
 
 // ---------------------------------------------------------------------------
 // CC1101Receiver — FreeRTOS task wrapper for CC1101 hardware RF reception.

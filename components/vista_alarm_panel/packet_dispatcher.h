@@ -9,15 +9,16 @@
 
 #pragma once
 
+#include "esphome/core/defines.h"
 #include <atomic>
 
-#include "vista_bus.h"
+#include "ecp_bus/vista_bus.h"
 #include "zone_manager.h"
 #include "partition_manager.h"
 #include "aui_manager.h"
 #include "command_writer.h"
 #include "app_structs.h"
-#include "helper_enums.h"
+#include "ecp_bus/helper_enums.h"
 #include "app_constants.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/components/text_sensor/text_sensor.h"

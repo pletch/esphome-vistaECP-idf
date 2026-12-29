@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "vista_bus.h"
+#include "ecp_bus/vista_bus.h"
 #include "partition_manager.h"
 #include "aui_manager.h"
 #include <string>

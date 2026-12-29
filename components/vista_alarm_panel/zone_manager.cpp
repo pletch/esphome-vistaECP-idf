@@ -7,11 +7,12 @@
 // Licensed under the GNU Lesser General Public License v2.1.
 // See COPYING.LESSER in the project root for details.
 
+#include "esphome/core/defines.h"
 #include "esphome/core/log.h"
 #include "zone_manager.h"
 #include "sensor_interfaces.h"
 #include "app_constants.h"
-#include "expander_map.h"
+#include "ecp_bus/expander_map.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"

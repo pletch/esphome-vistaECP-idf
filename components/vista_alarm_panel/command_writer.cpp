@@ -8,7 +8,7 @@
 // See COPYING.LESSER in the project root for details.
 
 #include "command_writer.h"
-#include "helper_funcs.h"
+#include "ecp_bus/helper_funcs.h"
 #include "esp_log.h"
 #include <cstring>
 #include <cstdio>

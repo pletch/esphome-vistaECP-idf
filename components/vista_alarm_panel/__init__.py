@@ -47,6 +47,10 @@ AUTO_LOAD = ["sensor", "time"]
 
 _LOGGER = logging.getLogger(__name__)
 
+# The bus code, shared with esphome-vistaTS: downloaded at this commit when building.
+ECP_BUS_REPO = "https://github.com/pletch/honeywell-ecp-bus.git"
+ECP_BUS_REF = "9e3d6fe5dbccfd1d10fec0f3d7b4326137e2493b"
+
 alarm_panel_ns = cg.esphome_ns.namespace("alarm_panel")
 AlarmComponent = alarm_panel_ns.class_("VistaESPHome", cg.PollingComponent)
 
@@ -72,6 +76,7 @@ CONF_MONITORPIN = "monitor_pin"
 CONF_UART1 = "uart_1"
 CONF_UART2 = "uart_2"
 CONF_INVERT_RX = "invert_rx"
+CONF_ECP_BUS_PATH = "ecp_bus_path"
 CONF_INVERT_MONITOR = "invert_monitor"
 CONF_TTL = "ttl"
 CONF_QUICKARM = "quickarm"
@@ -262,6 +267,9 @@ CONFIG_SCHEMA = cv.All(
                 min=-1, max=GPIO_MAX
             ),
             cv.Optional(CONF_UART2, default=-1): cv.int_range(min=-1, max=2),
+            # For trying bus changes: a local copy of the honeywell-ecp-bus repo, used in
+            # place of the pinned commit.  The folder must keep that name.
+            cv.Optional(CONF_ECP_BUS_PATH): cv.directory,
             cv.Optional(CONF_INVERT_RX, default=True): cv.boolean,
             cv.Optional(CONF_INVERT_MONITOR, default=True): cv.boolean,
             cv.Optional(CONF_TTL, default=30): cv.int_range(min=1, max=3600),
@@ -383,20 +391,31 @@ async def to_code(config):
         config[CONF_UART2],
     )
 
+    if CONF_ECP_BUS_PATH in config:
+        esp32.add_idf_component(
+            name="honeywell-ecp-bus", path=str(config[CONF_ECP_BUS_PATH])
+        )
+    else:
+        esp32.add_idf_component(
+            name="honeywell-ecp-bus", repo=ECP_BUS_REPO, ref=ECP_BUS_REF
+        )
     cg.add(var.set_line_inversion(config[CONF_INVERT_RX], config[CONF_INVERT_MONITOR]))
     cg.add(var.set_access_code(config[CONF_ACCESSCODE]))
     cg.add(var.set_default_partition(config[CONF_DEFAULTPARTITION]))
     if config[CONF_DEBUGLOG]:
         cg.add_define("DEBUG_LOG")
+        cg.add_build_flag("-DECP_BUS_DEBUG_LOG")
     if config[CONF_DEBUGPULSE]:
-        cg.add_define("DEBUG_PULSE")
+        cg.add_build_flag("-DECP_BUS_DEBUG_PULSE")
         _require_rmt_driver()
     if config[CONF_DEBUG_RF_INJECT]:
         # Registers the debug_send_rf_message service: hands the panel an
         # arbitrary RF status byte for any serial, as if heard on air.
         cg.add_define("DEBUG_RF_INJECT")
     if config[CONF_LEGACYPROTOCOL]:
-        cg.add_define("LEGACY_SE_PROTOCOL")
+        # A build flag, not a define: it reaches the bus component too, and both
+        # must agree on it.
+        cg.add_build_flag("-DLEGACY_SE_PROTOCOL")
         _LOGGER.info("Enabling Legacy Protocol Option")
     if config[CONF_KEYPAD1] != 0:
         cg.add(var.set_partition_keypad(1, config[CONF_KEYPAD1]))

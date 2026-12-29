@@ -10,9 +10,9 @@
 #pragma once
 
 // Types of this component alone.  Those the bus code needs are in
-// helper_structs.h, which esphome-vistaTS shares.
+// helper_structs.h of the honeywell-ecp-bus component.
 
-#include "helper_structs.h"
+#include "ecp_bus/helper_structs.h"
 
 enum class SysState : uint8_t {
   OFFLINE,

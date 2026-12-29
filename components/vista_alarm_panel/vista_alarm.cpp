@@ -21,8 +21,11 @@
  * FreeRTOS task wrapper that drives PacketDispatcher::dispatch_one().
  */
 
+#include "esphome/core/defines.h"
 #include "vista_alarm.h"
 #include "app_constants.h"
+#include "ecp_bus/ecp_log.h"
+#include "esphome/core/log.h"
 #include "loop_publisher.h"
 #include "panel_text.h"
 //#include "esp_log.h"
@@ -105,6 +108,15 @@ VistaESPHome::VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int 
 // ---------------------------------------------------------------------------
 // ESPHome component lifecycle
 // ---------------------------------------------------------------------------
+
+// Sends the bus code's log lines to ESPHome's logger, under their own tags.
+static void bus_log_hook(EcpLogLevel level, const char *tag, int line, const char *format, va_list args) {
+  static constexpr int LEVELS[] = {ESPHOME_LOG_LEVEL_ERROR, ESPHOME_LOG_LEVEL_WARN, ESPHOME_LOG_LEVEL_INFO,
+                                   ESPHOME_LOG_LEVEL_DEBUG};
+  esp_log_vprintf_(LEVELS[static_cast<int>(level)], tag, line, format, args);
+}
+// Set before main() so nothing is lost: some of these lines come before setup().
+[[maybe_unused]] static const bool BUS_LOG_HOOKED = (ecp_set_log_hook(bus_log_hook), true);
 
 void VistaESPHome::setup() {
   ESP_LOGD(TAG, "Setup start — free heap: %" PRIu32, esp_get_free_heap_size());

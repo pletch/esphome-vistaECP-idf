@@ -10,9 +10,9 @@
 #pragma once
 
 // Constants of this component alone.  Those the bus code needs, or that describe
-// the panel's frames, are in constants.h, which esphome-vistaTS shares.
+// the panel's frames, are in constants.h of the honeywell-ecp-bus component.
 
-#include "constants.h"
+#include "ecp_bus/constants.h"
 
 // Checksum failures reported before this much uptime are logged but not counted.
 //

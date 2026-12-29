@@ -16,12 +16,13 @@
  *   - Legacy-SE multi-packet assembly state machine.
  */
 
+#include "esphome/core/defines.h"
 #include "packet_dispatcher.h"
 #include "sensor_interfaces.h"
 #include "panel_text.h"
 #include "translation.h"
-#include "helper_funcs.h"
-#include "expander_map.h"
+#include "ecp_bus/helper_funcs.h"
+#include "ecp_bus/expander_map.h"
 #include "LRR_strings.h"
 #include "esp_log.h"
 #include "esp_timer.h"

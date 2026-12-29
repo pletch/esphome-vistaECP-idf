@@ -21,14 +21,14 @@
 #include "esphome/components/api/custom_api_device.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 
-#include "vista_bus.h"
+#include "ecp_bus/vista_bus.h"
 #include "zone_manager.h"
 #include "partition_manager.h"
 #include "command_writer.h"
 #include "aui_manager.h"
 #include "packet_dispatcher.h"
 #include "panel_text.h"
-#include "helper_enums.h"
+#include "ecp_bus/helper_enums.h"
 #include "app_constants.h"
 #include "sensor_interfaces.h"
 
