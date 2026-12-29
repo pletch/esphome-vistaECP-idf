@@ -24,6 +24,10 @@ An [ESPHome](https://esphome.io) external component that interfaces directly wit
 - Multi-partition support (up to 8 partitions)
 - System status: armed state, ready, trouble, alarm, fire, AC power, battery
 
+## Related Project: a Wall Touchscreen
+
+[esphome-vistaTS](https://github.com/pletch/esphome-vistaTS) is a wall touchscreen for the Vista-20P that grew out of this project. It runs on an ESP32-P4 display, joins the keypad bus as a touchscreen keypad does, and keeps working when Wi-Fi or Home Assistant is down. The two can share a panel, each at its own AUI address, but neither needs the other. Both use the same bus code, [honeywell-ecp-bus](https://github.com/pletch/honeywell-ecp-bus).
+
 ## Why This Fork?
 
 This is a highly modified fork of [Dilbert66/esphome-vistaECP](https://github.com/Dilbert66/esphome-vistaECP). Key differences:
