@@ -16,9 +16,9 @@
 #include "partition_manager.h"
 #include "aui_manager.h"
 #include "command_writer.h"
-#include "helper_structs.h"
+#include "app_structs.h"
 #include "helper_enums.h"
-#include "constants.h"
+#include "app_constants.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include <cstdint>

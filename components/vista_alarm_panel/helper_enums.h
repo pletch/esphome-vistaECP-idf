@@ -11,28 +11,6 @@
 
 #include <cstdint>
 
-enum class SysState : uint8_t {
-  OFFLINE,
-  ARMED_AWAY,
-  ARMED_STAY,
-  BYPASS,
-  AC,
-  CHIME,
-  BATTERY,
-  CHECK,
-  ARMED_NIGHT,
-  DISARMED,
-  TRIGGERED,
-  UNAVAILABLE,
-  TROUBLE,
-  ALARM,
-  FIRE,
-  INSTANT,
-  READY,
-  ARMED,
-  ARMING
-};
-
 enum class PacketType : uint8_t {
   UNSPECIFIED = 0x00,
   LEGACY_PROTOCOL = 0xDD,

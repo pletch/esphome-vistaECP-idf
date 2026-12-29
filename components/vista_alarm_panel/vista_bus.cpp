@@ -197,6 +197,10 @@ void VistaBus::wake_receiver() {
   xQueueSend(this->receiveQueue, &sentinel, 0);
 }
 
+bool VistaBus::send_pending() const {
+  return uxQueueMessagesWaiting(sendQueue) > 0 || (vprotocol_ != nullptr && vprotocol_->req_to_send);
+}
+
 bool VistaBus::connected() const { return this->panel_connected_; }
 
 void VistaBus::emulate_lrr(bool enabled) { LRRemulation = enabled; }

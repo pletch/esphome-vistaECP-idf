@@ -10,7 +10,7 @@
 #include "esphome/core/log.h"
 #include "zone_manager.h"
 #include "sensor_interfaces.h"
-#include "constants.h"
+#include "app_constants.h"
 #include "expander_map.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -22,7 +22,7 @@
 namespace esphome::alarm_panel {
 static constexpr const char *TAG = "vista-zone";
 
-// K_DIRECT_SUPPRESS_US is defined centrally in constants.h.
+// K_DIRECT_SUPPRESS_US is defined centrally in app_constants.h.
 
 #ifdef CC1101_RECEIVER
 void ZoneManager::store_rssi(uint32_t serial, int8_t rssi) {

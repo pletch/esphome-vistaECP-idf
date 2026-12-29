@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "cc1101.h"
-#include "constants.h"
+#include "app_constants.h"
 #include "driver/rmt_rx.h"
 #include "honeywell_345.h"
 #include "vista_bus.h"
@@ -39,7 +39,7 @@
 // packets can arrive.
 // ---------------------------------------------------------------------------
 
-// K_CC1101_RMT_SYMBOLS is defined in constants.h based on SOC_RMT_SUPPORT_DMA:
+// K_CC1101_RMT_SYMBOLS is defined in app_constants.h based on SOC_RMT_SUPPORT_DMA:
 //   512 symbols on chips with RMT DMA (ESP32-S3) — buffer in system RAM.
 //   128 symbols on all other chips       — buffer in on-chip RMT SRAM
 //                                          (2 × 64-word hardware blocks on original ESP32;

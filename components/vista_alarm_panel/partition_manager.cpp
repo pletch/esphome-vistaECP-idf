@@ -11,7 +11,7 @@
 #include "sensor_interfaces.h"
 #include "panel_text.h"
 #include "translation.h"
-#include "constants.h"
+#include "app_constants.h"
 #include <cstring>
 #include <string>
 

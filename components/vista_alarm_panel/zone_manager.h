@@ -9,10 +9,10 @@
 
 #pragma once
 
-#include "vista_bus.h"       // VistaBus (needed for send_emulated_fault,
-                             //           handle_rf_heartbeats)
-#include "helper_structs.h"  // LightStates (needed by refresh())
-#include "constants.h"       // K_RF_ZONE_MESSAGE_LENGTH
+#include "vista_bus.h"      // VistaBus (needed for send_emulated_fault,
+                            //           handle_rf_heartbeats)
+#include "app_structs.h"    // LightStates (needed by refresh())
+#include "app_constants.h"  // K_RF_ZONE_MESSAGE_LENGTH
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include <vector>

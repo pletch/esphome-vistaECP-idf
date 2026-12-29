@@ -5,7 +5,7 @@
 // See COPYING.LESSER in the project root for details.
 
 #include "honeywell_345.h"
-#include "constants.h"
+#include "app_constants.h"
 
 #ifdef CC1101_RECEIVER
 

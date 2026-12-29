@@ -9,9 +9,9 @@
 
 #pragma once
 
-#include "vista_bus.h"       // VistaBus
-#include "zone_manager.h"    // ZoneManager
-#include "helper_structs.h"  // AUIDevice, AUIRequest, PanelClock
+#include "vista_bus.h"     // VistaBus
+#include "zone_manager.h"  // ZoneManager
+#include "app_structs.h"   // AUIDevice, AUIRequest, PanelClock
 #include "esp_timer.h"
 #include "esphome/components/time/real_time_clock.h"  // time::RealTimeClock, ESPTime
 #include "freertos/FreeRTOS.h"

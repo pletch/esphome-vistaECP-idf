@@ -29,7 +29,7 @@
 #include "packet_dispatcher.h"
 #include "panel_text.h"
 #include "helper_enums.h"
-#include "constants.h"
+#include "app_constants.h"
 #include "sensor_interfaces.h"
 
 #ifdef CC1101_RECEIVER

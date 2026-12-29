@@ -8,7 +8,7 @@
 #ifdef CC1101_RECEIVER
 
 #include "cc1101_receiver.h"
-#include "constants.h"
+#include "app_constants.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
