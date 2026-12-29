@@ -2,6 +2,9 @@
 
 An [ESPHome](https://esphome.io) external component that interfaces directly with a Honeywell / Resideo / Ademco Vista alarm panel via the ECP keypad bus, enabling full monitoring and control through Home Assistant.
 
+> [!WARNING]
+> This is a hobby project, **not a UL-listed or certified alarm device**. You use it at your own risk: see the [Disclaimer](#disclaimer).
+
 ## Supported Panels
 
 | Panel | Protocol |
@@ -654,3 +657,13 @@ For example `5` (`0x05`) is an idle check-in reporting low battery: on a VISTA-2
 [10:06:37][I][vistabus:167][uart_rx_tx_task]: Low Duration(us): 06051  High Duration(us) 06036
 [10:06:37][I][vistabus:167][uart_rx_tx_task]: Low Duration(us): 01016  High Duration(us) 00847
 ```
+
+---
+
+## Disclaimer
+
+- **Not certified.** Neither this software nor the hardware described here has been tested, listed or approved by UL or any other safety or certification body, for burglary, fire, carbon monoxide or any other use. Adding it to an alarm system may affect that system's own certification, and may matter to your insurer, your monitoring company or local codes. Check with them if it does.
+- **Don't rely on it for safety.** It can fail, show the wrong state, or fail to send a command or report a zone. It must not be your only way to arm, disarm, or learn of an alarm, and it doesn't replace listed keypads, zone expanders, receivers or communicators, smoke or carbon monoxide detectors, or professional monitoring.
+- **Your responsibility.** You connect it to your alarm system at your own risk. To the extent the law allows, the author accepts no responsibility for any effect on your alarm system or its monitoring, including missed or false alarms, emergency responses and their fees, lost panel programming, damaged equipment, injury, or loss.
+- **No warranty.** It is provided as is, without warranty of any kind. The license (`COPYING.LESSER`) has the full terms.
+- **Not affiliated with Honeywell or Resideo.** Their names appear only to say which panels this works with.
