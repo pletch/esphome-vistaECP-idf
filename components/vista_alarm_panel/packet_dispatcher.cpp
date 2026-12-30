@@ -187,6 +187,8 @@ void PacketDispatcher::dispatch_one() {
     } else if (src == 0xCF) {
       // 0xCF marks a checksum failure on the primary (yellow-wire) UART.
       note_chksum_failure_("primary bus");
+    } else if (src == static_cast<int>(PacketType::UNRECOGNIZED)) {
+      note_unrecognized_(payload, size);
     }
   }
   // Green-wire packets (type 1) come from expansion devices and RF receivers.
@@ -222,6 +224,20 @@ void PacketDispatcher::note_chksum_failure_(const char *what) {
     return;
   }
   chksum_failures_++;
+}
+
+// The bytes themselves are logged by print_packet_().
+void PacketDispatcher::note_unrecognized_(const char *payload, int size) {
+  // FB or FA sent at 2400 baud but read at 4800: the poll went unanswered.
+  const uint8_t first = size > 0 ? static_cast<uint8_t>(payload[0]) : 0;
+  if (first == 0x9E || first == 0x98)
+    ESP_LOGW(TAG, "Missed an %s poll: its first byte was read at the wrong baud rate.",
+             first == 0x9E ? "RF receiver (FB)" : "expander (FA)");
+  if (esp_timer_get_time() < K_CHKSUM_SETTLE_US) {
+    ESP_LOGI(TAG, "Unrecognized message inside the settle window after boot, not counted.");
+    return;
+  }
+  unrecognized_messages_++;
 }
 
 // ---------------------------------------------------------------------------
@@ -530,11 +546,11 @@ static_assert(se_poll_request_address(0xFD) == 1 && se_poll_request_address(0xFE
 void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int len) {
   PacketType source = static_cast<PacketType>(src);
 
-  // Checksum failures always log at ERROR.  All other packets log at
-  // DEBUG, so skip the expensive string/time formatting when the build
+  // Checksum failures always log at ERROR and unrecognized messages at
+  // WARN.  All other packets log at DEBUG, so skip the expensive string/time formatting when the build
   // is compiled below DEBUG — this runs for every received packet.
 #if ESPHOME_LOG_LEVEL < ESPHOME_LOG_LEVEL_DEBUG
-  if (source != PacketType::CHKSUM_FAIL)
+  if (source != PacketType::CHKSUM_FAIL && source != PacketType::UNRECOGNIZED)
     return;
 #endif
 
@@ -554,7 +570,11 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
   char device[8];
   switch (source) {
     case PacketType::UNSPECIFIED:
+    case PacketType::UNRECOGNIZED:
       snprintf(device, sizeof(device), "EXT");
+      break;
+    case PacketType::ZONE_PROGRAMMING:
+      snprintf(device, sizeof(device), "PRG");
       break;
     case PacketType::STATUS_TABLE:
       // F8 traffic to address 25: the RIS (Total Connect) status table.
@@ -654,6 +674,8 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
     ESP_LOGD(TAG, "%s %s poll request, address %d", s2, hex, request_address);
   } else if (is_chksum_fail) {
     ESP_LOGE(TAG, "%s %s", s2, hex);
+  } else if (source == PacketType::UNRECOGNIZED) {
+    ESP_LOGW(TAG, "%s %s", s2, hex);
   } else {
     ESP_LOGD(TAG, "%s %s", s2, hex);
   }

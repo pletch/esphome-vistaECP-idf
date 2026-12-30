@@ -19,6 +19,7 @@
 #include "esphome/core/helpers.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/components/api/custom_api_device.h"
+#include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 
 #include "ecp_bus/vista_bus.h"
@@ -34,7 +35,6 @@
 
 #ifdef CC1101_RECEIVER
 #include "cc1101_receiver.h"
-#include "esphome/components/sensor/sensor.h"
 #include "driver/spi_master.h"
 #endif
 
@@ -191,6 +191,8 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   }
 
   void set_chksum_fail_sensor(text_sensor::TextSensor *s) { chksum_fail_sensor_ = s; }
+
+  void set_unrecognized_sensor(sensor::Sensor *s) { unrecognized_sensor_ = s; }
 
   void register_ac(VistaEcpBinarySensor *sensor) { partitions_.register_ac(sensor); }
 
@@ -439,7 +441,9 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   VistaEcpTextSensor *rf_sensor_{nullptr};
   text_sensor::TextSensor *chksum_fail_sensor_{nullptr};
   uint32_t chksum_last_reported_{0};
-  time::RealTimeClock *rtc_{nullptr};  // see set_time()
+  sensor::Sensor *unrecognized_sensor_{nullptr};
+  uint32_t unrecognized_last_reported_{UINT32_MAX};  // so that the first pass publishes 0
+  time::RealTimeClock *rtc_{nullptr};                // see set_time()
 
   // -------------------------------------------------------------------
   // Configuration state set before setup()

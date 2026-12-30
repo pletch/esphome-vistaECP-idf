@@ -239,6 +239,14 @@ void VistaESPHome::loop() {
       chksum_fail_sensor_->publish_state(buf);
     }
   }
+
+  if (unrecognized_sensor_ != nullptr && dispatcher_ != nullptr) {
+    const uint32_t count = dispatcher_->unrecognized_messages();
+    if (count != unrecognized_last_reported_) {
+      unrecognized_last_reported_ = count;
+      unrecognized_sensor_->publish_state(static_cast<float>(count));
+    }
+  }
 }
 
 void VistaESPHome::update() {

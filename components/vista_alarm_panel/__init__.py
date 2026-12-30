@@ -49,7 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # The bus code, shared with esphome-vistaTS: downloaded at this commit when building.
 ECP_BUS_REPO = "https://github.com/pletch/honeywell-ecp-bus.git"
-ECP_BUS_REF = "20dd3019fa3567e0ef564bf86a5f9a0f84d55a98"
+ECP_BUS_REF = "6b6ac0fcfc8e9fc33fffd24e56f01f9d2d8c649a"
 
 alarm_panel_ns = cg.esphome_ns.namespace("alarm_panel")
 AlarmComponent = alarm_panel_ns.class_("VistaESPHome", cg.PollingComponent)
@@ -582,29 +582,30 @@ async def to_code(config):
     chksum_sensor = await add_diag("ECP Bus Checksum Failures", "0", "mdi:counter")
     cg.add(var.set_chksum_fail_sensor(chksum_sensor))
 
+    # --- Numeric diagnostics ---
+    # Unlike the text diagnostics above, Home Assistant can graph these and
+    # alert on them.
+    async def add_numeric_diag(name: str, **extra):
+        slug = "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_")
+        sensor_config = {
+            CONF_ID: ID(f"vista_{slug}", is_declaration=True, type=sensor_mod.Sensor),
+            CONF_NAME: name,
+            CONF_ENTITY_CATEGORY: "diagnostic",
+            CONF_DISABLED_BY_DEFAULT: False,
+            CONF_ICON: "mdi:counter",
+            CONF_ACCURACY_DECIMALS: 0,
+            CONF_FORCE_UPDATE: False,
+            CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_TOTAL_INCREASING,
+            **extra,
+        }
+        return await sensor_mod.new_sensor(sensor_config)
+
+    unrecognized = await add_numeric_diag("ECP Bus Unrecognized Messages")
+    cg.add(var.set_unrecognized_sensor(unrecognized))
+
     # --- CC1101 health sensors ---
-    # Numeric, unlike the text diagnostics above, so that Home Assistant can
-    # graph them and alert on them.
     if cc1101_active:
-
-        async def add_rf_sensor(name: str, **extra):
-            slug = "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_")
-            sensor_config = {
-                CONF_ID: ID(
-                    f"vista_{slug}", is_declaration=True, type=sensor_mod.Sensor
-                ),
-                CONF_NAME: name,
-                CONF_ENTITY_CATEGORY: "diagnostic",
-                CONF_DISABLED_BY_DEFAULT: False,
-                CONF_ICON: "mdi:counter",
-                CONF_ACCURACY_DECIMALS: 0,
-                CONF_FORCE_UPDATE: False,
-                CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_TOTAL_INCREASING,
-                **extra,
-            }
-            return await sensor_mod.new_sensor(sensor_config)
-
-        packet_age = await add_rf_sensor(
+        packet_age = await add_numeric_diag(
             "RF Time Since Valid Packet",
             **{
                 CONF_ICON: "mdi:timer-sand",
@@ -613,13 +614,13 @@ async def to_code(config):
                 CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_MEASUREMENT,
             },
         )
-        overdue_count = await add_rf_sensor(
+        overdue_count = await add_numeric_diag(
             "RF Sensors Overdue",
             **{
                 CONF_ICON: "mdi:timer-alert-outline",
                 CONF_STATE_CLASS: sensor_mod.StateClasses.STATE_CLASS_MEASUREMENT,
             },
         )
-        restarts = await add_rf_sensor("RF Capture Restarts")
-        reinits = await add_rf_sensor("RF Radio Re-inits")
+        restarts = await add_numeric_diag("RF Capture Restarts")
+        reinits = await add_numeric_diag("RF Radio Re-inits")
         cg.add(var.set_rf_sensors(packet_age, overdue_count, restarts, reinits))

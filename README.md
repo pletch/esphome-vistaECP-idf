@@ -175,6 +175,15 @@ When the CC1101 is enabled, these diagnostic sensors are created automatically a
 
 An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwarding counters.
 
+### Bus health sensors
+
+These two diagnostic sensors are always created and need no YAML. Both restart from zero when the device reboots, and leave out the first 60 seconds after a boot. On a healthy bus they stay at or near 0.
+
+| Sensor | Meaning |
+|--------|---------|
+| ECP Bus Checksum Failures | Messages that arrived with a wrong checksum. |
+| ECP Bus Unrecognized Messages | Bursts of bytes from the panel that match no known message, each burst counted once. A rising count points at a poor bus connection or a missed poll. Each one is logged as a warning, as `(PANEL-->EXT)` and its bytes. |
+
 ---
 
 ## Installation

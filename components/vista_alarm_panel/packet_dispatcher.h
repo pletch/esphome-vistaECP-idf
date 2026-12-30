@@ -70,6 +70,9 @@ class PacketDispatcher {
   // Any task: checksum failures counted so far.
   uint32_t chksum_failures() const { return chksum_failures_.load(); }
 
+  // Any task: runs of unrecognized panel bytes counted so far.
+  uint32_t unrecognized_messages() const { return unrecognized_messages_.load(); }
+
  private:
   // -------------------------------------------------------------------
   // F7 / legacy-SE decode
@@ -154,8 +157,13 @@ class PacketDispatcher {
   // source for the log line.
   void note_chksum_failure_(const char *what);
 
-  // Written by pRQtask, read by the main loop, which publishes it.
+  // Count a run of panel bytes that matched no frame type, with the same
+  // settle window as checksum failures.
+  void note_unrecognized_(const char *payload, int size);
+
+  // Written by pRQtask, read by the main loop, which publishes them.
   std::atomic<uint32_t> chksum_failures_{0};
+  std::atomic<uint32_t> unrecognized_messages_{0};
 
   // Legacy SE multi-packet assembly state.
   uint8_t legacy_packet_index_{0};
