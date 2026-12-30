@@ -76,7 +76,7 @@ You need a small interface circuit between the 12V ECP bus logic levels and the 
 |---|---|---|---|
 | [**Simple board**](interface_boards/simple/README.md) | No | Its own supply, such as USB | A Wi-Fi ESP32. The fewest parts |
 | [**Simple board, bus-powered**](interface_boards/simple_powered/README.md) | No | The keypad bus, through a 5 V regulator | A Wi-Fi ESP32 with no outlet nearby. Also runs from the panel's battery in a power cut |
-| [**Isolated board**](interface_boards/isolated/README.md) | Yes | A 12 V supply, the keypad bus or USB-C | Wired Ethernet, or anything else that is grounded. Carries a LILYGO T-ETH-Lite S3 and an optional CC1101 |
+| [**Isolated board for the T-ETH-Lite S3**](interface_boards/isolated/README.md) | Yes | A 12 V supply, the keypad bus or USB-C | The LILYGO T-ETH-Lite ESP32-S3 only, which plugs into it. Wired Ethernet, or anything else that is grounded. Optional CC1101 |
 
 All three have surge protection on the bus lines and a monitor pin connection. Each board's page has its schematic, perf board layout, parts list and bring-up steps, plus an interactive HTML build guide to download.
 
@@ -90,11 +90,13 @@ All three have surge protection on the bus lines and a monitor pin connection. E
 
 <a href="interface_boards/simple_powered/README.md"><img src="interface_boards/simple_powered/layout.svg" width="70%"></a>
 
-**Isolated board:**
+**Isolated board, for the LILYGO T-ETH-Lite ESP32-S3:**
 
 <a href="interface_boards/isolated/README.md"><img src="interface_boards/isolated/layout.svg" width="90%"></a>
 
 #### Why choose the isolated board?
+
+The isolated board is designed specifically for the LILYGO T-ETH-Lite ESP32-S3. Its sockets, pin assignments and power connections match that module, so other ESP32 boards won't plug in. The simple boards work with any supported ESP32, through a pin header.
 
 For an ESP32 that only uses Wi-Fi, a simple board is usually all you need. The isolated board has many more parts and takes longer to build, because it needs a digital isolator and an isolated power converter. What you get for that is no electrical connection between the panel and the ESP32:
 
