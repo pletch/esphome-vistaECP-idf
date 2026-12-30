@@ -70,21 +70,41 @@ The ECP bus provides four connections:
 
 ### Interface Circuit Options
 
-You need a small interface circuit between the 12V ECP bus logic levels and the 3.3V ESP32 GPIOs. Two options are shown below.
+You need a small interface circuit between the 12V ECP bus logic levels and the 3.3V ESP32 GPIOs. Use one of these three boards:
 
-**Recommended — Non-isolated simple circuit:**
+| Recommended board | Isolated | ESP32 powered from | Use it for |
+|---|---|---|---|
+| [**Simple board**](interface_boards/simple/README.md) | No | Its own supply, such as USB | A Wi-Fi ESP32. The fewest parts |
+| [**Simple board, bus-powered**](interface_boards/simple_powered/README.md) | No | The keypad bus, through a 5 V regulator | A Wi-Fi ESP32 with no outlet nearby. Also runs from the panel's battery in a power cut |
+| [**Isolated board**](interface_boards/isolated/README.md) | Yes | A 12 V supply, the keypad bus or USB-C | Wired Ethernet, or anything else that is grounded. Carries a LILYGO T-ETH-Lite S3 and an optional CC1101 |
 
-<img src="readme_material/master_non_is_simple.png" width="40%">
+All three have surge protection on the bus lines and a monitor pin connection. Each board's page has its schematic, perf board layout, parts list and bring-up steps, plus an interactive HTML build guide to download.
 
-**Alternative — Non-isolated without optocoupler:**
+> **Important:** These boards invert the receive and monitor lines, so set `invert_rx: false` and `invert_monitor: false`. The defaults are `true`.
 
-<img src="readme_material/master_noopto.png" width="40%">
+**Simple board:**
 
-**Alternative — Isolated circuit:**
+<a href="interface_boards/simple/README.md"><img src="interface_boards/simple/layout.svg" width="70%"></a>
 
-This optocoupler-based isolated design was contributed by [aselle](https://github.com/aselle/esphome-vistaECP) and works well in practice with added complexity of additional components.
+**Simple board, bus-powered:**
 
-<img src="readme_material/aselle_isolated_schematic.png" width="40%">
+<a href="interface_boards/simple_powered/README.md"><img src="interface_boards/simple_powered/layout.svg" width="70%"></a>
+
+**Isolated board:**
+
+<a href="interface_boards/isolated/README.md"><img src="interface_boards/isolated/layout.svg" width="90%"></a>
+
+#### Why choose the isolated board?
+
+For an ESP32 that only uses Wi-Fi, a simple board is usually all you need. The isolated board has many more parts and takes longer to build, because it needs a digital isolator and an isolated power converter. What you get for that is no electrical connection between the panel and the ESP32:
+
+- **Surges stop at the board.** Alarm wiring runs all through a building and can pick up surges from nearby lightning. The simple boards clamp them, but the ESP32 still shares the panel's ground, so what remains can travel on into anything wired to the ESP32. With isolation, it has no direct path to your network switch or computer.
+- **No ground loops.** A panel and a network switch or computer are often grounded at different points. Joining those grounds lets current flow between them through the keypad bus's Black wire, which can add noise to the bus.
+- **Faults stay on one side.** A wiring mistake or failed part on the ESP32 side is much less likely to disturb the panel and its keypads.
+
+Choose it if the ESP32 uses wired Ethernet, stays connected to a computer by USB, or is wired to other grounded equipment. It is a hobby design, not a certified safety barrier.
+
+The earlier optocoupler and divider circuits, including the isolated one contributed by [aselle](https://github.com/aselle/esphome-vistaECP), are now in the [archive](interface_boards/archive/README.md). They still work with the default settings.
 
 **Connecting ESP32 to Panel example:**
 
@@ -294,7 +314,7 @@ vista_alarm_panel:
 | `time_id` | Optional | ID | — | The `time:` component the panel clock follows, for `aui_auto_clock_sync` and the `set_panel_time` service. Not needed when exactly one `time:` component is configured; it is used automatically. Clock sync requires a time source: with none, or with several and no `time_id`, config validation rejects it. |
 | `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. GPIO 0–48; set to -1 or omit to disable. |
 | `uart_2` | Optional | int | -1 | Hardware UART number (0–2) for monitor pin. Must differ from `uart_1`. Disabled if `monitor_pin` is -1. |
-| `invert_rx` | Optional | boolean | true | Invert the receive (yellow) line in software. Leave `true` for interfaces whose receive path follows the wire, such as the optocoupler and divider circuits above. Set `false` when the path inverts, for example a common-emitter transistor ahead of a digital isolator. This also sets which edges the address-pulse and baud-switch timing waits for. |
+| `invert_rx` | Optional | boolean | true | Invert the receive (yellow) line in software. Leave `true` for interfaces whose receive path follows the wire, such as the [archived optocoupler and divider circuits](interface_boards/archive/README.md). Set `false` when the path inverts, as on the three recommended [interface boards](#interface-circuit-options). This also sets which edges the address-pulse and baud-switch timing waits for. |
 | `invert_monitor` | Optional | boolean | true | The same for the monitor (green) line on `monitor_pin`. The transmit line is always inverted, which keeps the green-line driver off while idle. |
 | `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). Valid range: 1–3600. |
 | `lrr_supervisor` | Optional | boolean | false | Enable Long Range Radio emulation for decoding monitoring status updates. Do not enable if a physical LRR is present in the system. |

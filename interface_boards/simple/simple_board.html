@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simple ECP interface board (not isolated): build guide</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e8ee);
+--mute:light-dark(#5a6070,#9aa1b0);--line:light-dark(#d9dce3,#2a303b);--sig:light-dark(#0b4f8a,#6aaee8);
+--red:light-dark(#c1121f,#ff5a63);--fill:light-dark(#f6f7f9,#161a21);--warn:light-dark(#b45309,#f59e0b)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Arial,Helvetica,sans-serif;overflow-x:clip}
+main{max-width:1280px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:clamp(28px,3.6vw,42px);line-height:1.08;margin:0 0 10px}
+h2{font-size:25px;margin:48px 0 12px;scroll-margin-top:60px}h3{font-size:19px;margin:28px 0 8px}
+p{max-width:76ch}.lede,.mute{color:var(--mute)}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0;
+display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px}
+a{color:var(--sig)}nav.toc a{text-decoration:none}
+.key,.warn{border-left:4px solid var(--red);padding:4px 0 4px 16px;margin:18px 0;max-width:90ch}
+.warn{border-color:var(--warn)}
+figure{margin:0 0 24px}figcaption{color:var(--mute);font-size:14.5px;margin-top:8px;max-width:84ch}
+.scroll{overflow-x:auto}svg{display:block;height:auto;width:100%;border-radius:6px}svg.board{min-width:820px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+code{font-size:13px}pre{background:var(--fill);padding:12px;overflow-x:auto}
+ul{padding-left:22px;max-width:84ch}li{margin:0 0 9px}
+.steps{list-style:none;padding-left:0;max-width:84ch}.steps li{display:grid;grid-template-columns:28px 1fr;gap:2px}
+.steps input{margin-top:4px;width:18px;height:18px}
+.stage{display:grid;gap:8px 28px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:1fr}}
+.toolbar,.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--fill);color:var(--ink);
+border-radius:6px;padding:4px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--sig);color:var(--bg);border-color:var(--sig)}
+.chip span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.chip.on{outline:2px solid var(--sig)}
+#netinfo{min-height:4.2em;font-size:14.5px;background:var(--fill);border:1px solid var(--line);border-radius:6px;
+padding:8px 12px;margin:8px 0}
+#wires tbody tr{cursor:pointer}tr.hl td{background:light-dark(#fff4c4,#3a3410)}
+svg.board [data-net]{cursor:pointer}svg.board.hlon [data-net]:not(.on){opacity:.12}
+svg.board.hlon .wire.on{stroke-width:9;opacity:1}
+@media print{nav.toc,.toolbar,.chips,#netinfo{display:none}#v-under{display:block!important}svg.board{min-width:0}}
+
+text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
+.bg{fill:#fff}.pcb{fill:#e9d9a6;stroke:#5a6070}
+.hole{fill:none;stroke:#c8973b;stroke-width:3;opacity:.6}.pad{fill:#10131a}
+.wire{fill:none;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.65}
+.lead{stroke:#5a6070;stroke-width:2}
+.rbody{fill:#cfe0f5;stroke:#10131a;stroke-width:1.2}.r1w{fill:#f7c6cb;stroke:#10131a;stroke-width:1.2}
+.tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
+.to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
+.cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
+.blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
+.pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
+.sw{fill:none;stroke:#10131a;stroke-width:1.6;stroke-linejoin:round}
+.rs{fill:#fff;stroke:#10131a;stroke-width:1.6}.sym{fill:#10131a}
+.ring{fill:none;stroke:#5a6070}.term{fill:#fff;stroke:#10131a;stroke-width:1.8}
+.sl{font-size:13px}.st{font-size:14px;font-weight:600}.sh{font-size:15px;font-weight:600;fill:#0b4f8a}
+</style></head><body>
+<main>
+<h1>Simple ECP interface board (not isolated)</h1>
+<p class="lede">Four transistors, three surge-protection diodes and a handful of resistors between a Vista panel's keypad bus
+and an ESP32. It carries Yellow (receive), Green (transmit) and, optionally, the Green monitor.</p>
+<nav class="toc"><a href="#circuit">Circuit</a><a href="#protection">Protection</a><a href="#board">Board</a>
+<a href="#parts">Parts</a><a href="#build">Build order</a><a href="#wiring">Wiring list</a><a href="#pins">Connections</a>
+<a href="#bringup">Bring-up</a><a href="#firmware">Firmware</a></nav>
+
+<div class="key"><b>Set <code>invert_rx: false</code> and <code>invert_monitor: false</code></b> for this board. Q4 and Q2
+already invert Yellow and Green. TX needs no setting.</div>
+<div class="warn"><b>This board joins the ESP32's ground to the panel's.</b> If the ESP32 has wired Ethernet, or connects to
+anything else that is grounded, use the <a href="../isolated/isolated_board.html">isolated board</a> instead.</div>
+
+
+<h2 id="circuit">Circuit</h2>
+<h3>Yellow receive (Q4)</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 22 760 265" role="img" aria-label="Schematic of the simple ECP interface board">
+
+<rect class="bg" width="760" height="975"/>
+
+<polyline class="sw" points="156,160 330,160"/>
+<circle class="term" cx="150" cy="160" r="6"/>
+<text class="st" x="138" y="164" text-anchor="end">J1 Yellow</text>
+<circle class="sym" cx="200" cy="160" r="3.5"/>
+<polyline class="sw" points="200,160 200,240"/>
+<path class="sym" d="M190 208h20l-10 -16z"/>
+<path class="sw" d="M185 188l3 4h24l3 4"/>
+<text class="sl" x="182" y="204" text-anchor="end">D1 SA15A</text>
+<path class="sw" d="M200 240v6M190 246h20M194 251h12M198 256h4"/>
+<polyline class="sw" points="230,160 310,160"/>
+<rect class="rs" x="244.0" y="152" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="146" text-anchor="middle">R4 220k</text>
+<circle class="sym" cx="330" cy="160" r="3.5"/>
+<polyline class="sw" points="330,160 330,240"/>
+<rect class="rs" x="322" y="178.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="204" text-anchor="end">R6 68k</text>
+<path class="sw" d="M330 240v6M320 246h20M324 251h12M328 256h4"/>
+<circle class="ring" cx="356" cy="160" r="24"/>
+<polyline class="sw" points="330,160 348,160"/>
+<path class="sw" style="stroke-width:3" d="M348 146v28"/>
+<polyline class="sw" points="348,154 366,138"/>
+<polyline class="sw" points="348,166 366,182"/>
+<path class="sym" d="M365 181l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="164" text-anchor="start">Q4 2N3904</text>
+<polyline class="sw" points="366,182 366,240"/>
+<path class="sw" d="M366 240v6M356 246h20M360 251h12M364 256h4"/>
+<polyline class="sw" points="366,138 366,100 634,100"/>
+<circle class="sym" cx="500" cy="100" r="3.5"/>
+<polyline class="sw" points="500,100 500,46"/>
+<rect class="rs" x="492" y="51.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="77" text-anchor="start">R8 10k</text>
+<text class="st" x="500" y="40" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="100" r="6"/>
+<text class="st" x="652" y="104" text-anchor="start">J2 RX</text>
+
+<polyline class="sw" points="156,440 330,440"/>
+<circle class="term" cx="150" cy="440" r="6"/>
+<text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
+<polyline class="sw" points="230,440 310,440"/>
+<rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<circle class="sym" cx="330" cy="440" r="3.5"/>
+<polyline class="sw" points="330,440 330,520"/>
+<rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
+<circle class="ring" cx="356" cy="440" r="24"/>
+<polyline class="sw" points="330,440 348,440"/>
+<path class="sw" style="stroke-width:3" d="M348 426v28"/>
+<polyline class="sw" points="348,434 366,418"/>
+<polyline class="sw" points="348,446 366,462"/>
+<path class="sym" d="M365 461l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="444" text-anchor="start">Q2 2N3904</text>
+<polyline class="sw" points="366,462 366,520"/>
+<path class="sw" d="M366 520v6M356 526h20M360 531h12M364 536h4"/>
+<polyline class="sw" points="366,418 366,380 634,380"/>
+<circle class="sym" cx="500" cy="380" r="3.5"/>
+<polyline class="sw" points="500,380 500,326"/>
+<rect class="rs" x="492" y="331.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="357" text-anchor="start">R9 10k</text>
+<text class="st" x="500" y="320" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="380" r="6"/>
+<text class="st" x="652" y="384" text-anchor="start">J2 MON</text>
+
+<polyline class="sw" points="634,760 510,760"/>
+<circle class="term" cx="640" cy="760" r="6"/>
+<text class="st" x="652" y="764" text-anchor="start">J2 TX</text>
+<circle class="sym" cx="600" cy="760" r="3.5"/>
+<polyline class="sw" points="600,760 600,840"/>
+<rect class="rs" x="592" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="614" y="804" text-anchor="start">R13 10k</text>
+<path class="sw" d="M600 840v6M590 846h20M594 851h12M598 856h4"/>
+<polyline class="sw" points="520,760 590,760"/>
+<rect class="rs" x="529.0" y="752" width="52" height="16" rx="2"/>
+<text class="sl" x="555" y="746" text-anchor="middle">R3 10k</text>
+<circle class="sym" cx="510" cy="760" r="3.5"/>
+<polyline class="sw" points="510,760 510,840"/>
+<rect class="rs" x="502" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="524" y="804" text-anchor="start">R11 47k</text>
+<path class="sw" d="M510 840v6M500 846h20M504 851h12M508 856h4"/>
+<circle class="ring" cx="484" cy="760" r="24"/>
+<polyline class="sw" points="510,760 492,760"/>
+<path class="sw" style="stroke-width:3" d="M492 746v28"/>
+<polyline class="sw" points="492,754 474,738"/>
+<polyline class="sw" points="492,766 474,782"/>
+<path class="sym" d="M475 781l10 -3l-5 -7z"/>
+<text class="sl" x="450" y="764" text-anchor="end">Q3 2N3904</text>
+<polyline class="sw" points="474,782 474,840"/>
+<path class="sw" d="M474 840v6M464 846h20M468 851h12M472 856h4"/>
+<polyline class="sw" points="474,738 474,710 330,710"/>
+<polyline class="sw" points="350,710 440,710"/>
+<rect class="rs" x="369.0" y="702" width="52" height="16" rx="2"/>
+<text class="sl" x="395" y="696" text-anchor="middle">R1 10k</text>
+<circle class="sym" cx="330" cy="710" r="3.5"/>
+<polyline class="sw" points="330,710 330,640"/>
+<rect class="rs" x="322" y="653.0" width="16" height="44" rx="2"/>
+<text class="sl" x="344" y="679" text-anchor="start">R10 22k</text>
+<circle class="ring" cx="304" cy="710" r="24"/>
+<polyline class="sw" points="330,710 312,710"/>
+<path class="sw" style="stroke-width:3" d="M312 696v28"/>
+<polyline class="sw" points="312,716 294,732"/>
+<polyline class="sw" points="312,704 294,688"/>
+<path class="sym" d="M308 701l-10 -3l5 -7z"/>
+<text class="sl" x="270" y="714" text-anchor="end"></text>
+<text class="sl" x="262" y="714" text-anchor="end">Q1 2N3906</text>
+<polyline class="sw" points="294,688 294,640"/>
+<circle class="sym" cx="294" cy="640" r="3.5"/>
+<polyline class="sw" points="106,640 330,640"/>
+<circle class="term" cx="100" cy="640" r="6"/>
+<text class="st" x="88" y="644" text-anchor="end">J1 Red</text>
+<circle class="sym" cx="150" cy="640" r="3.5"/>
+<polyline class="sw" points="150,640 150,720"/>
+<path class="sym" d="M140 688h20l-10 -16z"/>
+<path class="sw" d="M135 668l3 4h24l3 4"/>
+<text class="sl" x="132" y="684" text-anchor="end">D2 SA15A</text>
+<path class="sw" d="M150 720v6M140 726h20M144 731h12M148 736h4"/>
+<polyline class="sw" points="294,732 294,820 106,820"/>
+<polyline class="sw" points="190,820 280,820"/>
+<rect class="rs" x="209.0" y="812" width="52" height="16" rx="2"/>
+<text class="sl" x="235" y="806" text-anchor="middle">R12 330 Ω 1 W</text>
+<circle class="term" cx="100" cy="820" r="6"/>
+<text class="st" x="88" y="824" text-anchor="end">J1 Green</text>
+<circle class="sym" cx="150" cy="820" r="3.5"/>
+<polyline class="sw" points="150,820 150,900"/>
+<path class="sym" d="M140 868h20l-10 -16z"/>
+<path class="sw" d="M135 848l3 4h24l3 4"/>
+<text class="sl" x="132" y="864" text-anchor="end">D3 SA15A</text>
+<path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
+<text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
+</svg>
+</div><div><p>R4 and R6 divide Yellow down onto Q4's base. When Yellow is high, Q4 turns on and pulls RX low, so this stage <b>inverts</b>. It switches somewhere between 2.5 and 4.5 V, depending on the parts, and takes about 50 µA from Yellow.</p><p>The ESP32's input only ever sees the 3.3 V pull-up or ground, never a divided-down bus voltage. D1 clamps surges on Yellow.</p></div></div><h3>Green monitor (Q2), optional</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 302 760 265" role="img" aria-label="Schematic of the simple ECP interface board">
+
+<rect class="bg" width="760" height="975"/>
+
+<polyline class="sw" points="156,160 330,160"/>
+<circle class="term" cx="150" cy="160" r="6"/>
+<text class="st" x="138" y="164" text-anchor="end">J1 Yellow</text>
+<circle class="sym" cx="200" cy="160" r="3.5"/>
+<polyline class="sw" points="200,160 200,240"/>
+<path class="sym" d="M190 208h20l-10 -16z"/>
+<path class="sw" d="M185 188l3 4h24l3 4"/>
+<text class="sl" x="182" y="204" text-anchor="end">D1 SA15A</text>
+<path class="sw" d="M200 240v6M190 246h20M194 251h12M198 256h4"/>
+<polyline class="sw" points="230,160 310,160"/>
+<rect class="rs" x="244.0" y="152" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="146" text-anchor="middle">R4 220k</text>
+<circle class="sym" cx="330" cy="160" r="3.5"/>
+<polyline class="sw" points="330,160 330,240"/>
+<rect class="rs" x="322" y="178.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="204" text-anchor="end">R6 68k</text>
+<path class="sw" d="M330 240v6M320 246h20M324 251h12M328 256h4"/>
+<circle class="ring" cx="356" cy="160" r="24"/>
+<polyline class="sw" points="330,160 348,160"/>
+<path class="sw" style="stroke-width:3" d="M348 146v28"/>
+<polyline class="sw" points="348,154 366,138"/>
+<polyline class="sw" points="348,166 366,182"/>
+<path class="sym" d="M365 181l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="164" text-anchor="start">Q4 2N3904</text>
+<polyline class="sw" points="366,182 366,240"/>
+<path class="sw" d="M366 240v6M356 246h20M360 251h12M364 256h4"/>
+<polyline class="sw" points="366,138 366,100 634,100"/>
+<circle class="sym" cx="500" cy="100" r="3.5"/>
+<polyline class="sw" points="500,100 500,46"/>
+<rect class="rs" x="492" y="51.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="77" text-anchor="start">R8 10k</text>
+<text class="st" x="500" y="40" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="100" r="6"/>
+<text class="st" x="652" y="104" text-anchor="start">J2 RX</text>
+
+<polyline class="sw" points="156,440 330,440"/>
+<circle class="term" cx="150" cy="440" r="6"/>
+<text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
+<polyline class="sw" points="230,440 310,440"/>
+<rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<circle class="sym" cx="330" cy="440" r="3.5"/>
+<polyline class="sw" points="330,440 330,520"/>
+<rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
+<circle class="ring" cx="356" cy="440" r="24"/>
+<polyline class="sw" points="330,440 348,440"/>
+<path class="sw" style="stroke-width:3" d="M348 426v28"/>
+<polyline class="sw" points="348,434 366,418"/>
+<polyline class="sw" points="348,446 366,462"/>
+<path class="sym" d="M365 461l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="444" text-anchor="start">Q2 2N3904</text>
+<polyline class="sw" points="366,462 366,520"/>
+<path class="sw" d="M366 520v6M356 526h20M360 531h12M364 536h4"/>
+<polyline class="sw" points="366,418 366,380 634,380"/>
+<circle class="sym" cx="500" cy="380" r="3.5"/>
+<polyline class="sw" points="500,380 500,326"/>
+<rect class="rs" x="492" y="331.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="357" text-anchor="start">R9 10k</text>
+<text class="st" x="500" y="320" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="380" r="6"/>
+<text class="st" x="652" y="384" text-anchor="start">J2 MON</text>
+
+<polyline class="sw" points="634,760 510,760"/>
+<circle class="term" cx="640" cy="760" r="6"/>
+<text class="st" x="652" y="764" text-anchor="start">J2 TX</text>
+<circle class="sym" cx="600" cy="760" r="3.5"/>
+<polyline class="sw" points="600,760 600,840"/>
+<rect class="rs" x="592" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="614" y="804" text-anchor="start">R13 10k</text>
+<path class="sw" d="M600 840v6M590 846h20M594 851h12M598 856h4"/>
+<polyline class="sw" points="520,760 590,760"/>
+<rect class="rs" x="529.0" y="752" width="52" height="16" rx="2"/>
+<text class="sl" x="555" y="746" text-anchor="middle">R3 10k</text>
+<circle class="sym" cx="510" cy="760" r="3.5"/>
+<polyline class="sw" points="510,760 510,840"/>
+<rect class="rs" x="502" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="524" y="804" text-anchor="start">R11 47k</text>
+<path class="sw" d="M510 840v6M500 846h20M504 851h12M508 856h4"/>
+<circle class="ring" cx="484" cy="760" r="24"/>
+<polyline class="sw" points="510,760 492,760"/>
+<path class="sw" style="stroke-width:3" d="M492 746v28"/>
+<polyline class="sw" points="492,754 474,738"/>
+<polyline class="sw" points="492,766 474,782"/>
+<path class="sym" d="M475 781l10 -3l-5 -7z"/>
+<text class="sl" x="450" y="764" text-anchor="end">Q3 2N3904</text>
+<polyline class="sw" points="474,782 474,840"/>
+<path class="sw" d="M474 840v6M464 846h20M468 851h12M472 856h4"/>
+<polyline class="sw" points="474,738 474,710 330,710"/>
+<polyline class="sw" points="350,710 440,710"/>
+<rect class="rs" x="369.0" y="702" width="52" height="16" rx="2"/>
+<text class="sl" x="395" y="696" text-anchor="middle">R1 10k</text>
+<circle class="sym" cx="330" cy="710" r="3.5"/>
+<polyline class="sw" points="330,710 330,640"/>
+<rect class="rs" x="322" y="653.0" width="16" height="44" rx="2"/>
+<text class="sl" x="344" y="679" text-anchor="start">R10 22k</text>
+<circle class="ring" cx="304" cy="710" r="24"/>
+<polyline class="sw" points="330,710 312,710"/>
+<path class="sw" style="stroke-width:3" d="M312 696v28"/>
+<polyline class="sw" points="312,716 294,732"/>
+<polyline class="sw" points="312,704 294,688"/>
+<path class="sym" d="M308 701l-10 -3l5 -7z"/>
+<text class="sl" x="270" y="714" text-anchor="end"></text>
+<text class="sl" x="262" y="714" text-anchor="end">Q1 2N3906</text>
+<polyline class="sw" points="294,688 294,640"/>
+<circle class="sym" cx="294" cy="640" r="3.5"/>
+<polyline class="sw" points="106,640 330,640"/>
+<circle class="term" cx="100" cy="640" r="6"/>
+<text class="st" x="88" y="644" text-anchor="end">J1 Red</text>
+<circle class="sym" cx="150" cy="640" r="3.5"/>
+<polyline class="sw" points="150,640 150,720"/>
+<path class="sym" d="M140 688h20l-10 -16z"/>
+<path class="sw" d="M135 668l3 4h24l3 4"/>
+<text class="sl" x="132" y="684" text-anchor="end">D2 SA15A</text>
+<path class="sw" d="M150 720v6M140 726h20M144 731h12M148 736h4"/>
+<polyline class="sw" points="294,732 294,820 106,820"/>
+<polyline class="sw" points="190,820 280,820"/>
+<rect class="rs" x="209.0" y="812" width="52" height="16" rx="2"/>
+<text class="sl" x="235" y="806" text-anchor="middle">R12 330 Ω 1 W</text>
+<circle class="term" cx="100" cy="820" r="6"/>
+<text class="st" x="88" y="824" text-anchor="end">J1 Green</text>
+<circle class="sym" cx="150" cy="820" r="3.5"/>
+<polyline class="sw" points="150,820 150,900"/>
+<path class="sym" d="M140 868h20l-10 -16z"/>
+<path class="sw" d="M135 848l3 4h24l3 4"/>
+<text class="sl" x="132" y="864" text-anchor="end">D3 SA15A</text>
+<path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
+<text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
+</svg>
+</div><div><p>The same circuit watches Green, so the firmware can see other devices' replies. It also <b>inverts</b>. It switches at about 1.1–2.1 V and takes about 70 µA.</p><p>If you don't use <code>monitor_pin</code>, leave out Q2, R5, R7 and R9.</p></div></div><h3>Green transmit (Q3 and Q1)</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 600 760 330" role="img" aria-label="Schematic of the simple ECP interface board">
+
+<rect class="bg" width="760" height="975"/>
+
+<polyline class="sw" points="156,160 330,160"/>
+<circle class="term" cx="150" cy="160" r="6"/>
+<text class="st" x="138" y="164" text-anchor="end">J1 Yellow</text>
+<circle class="sym" cx="200" cy="160" r="3.5"/>
+<polyline class="sw" points="200,160 200,240"/>
+<path class="sym" d="M190 208h20l-10 -16z"/>
+<path class="sw" d="M185 188l3 4h24l3 4"/>
+<text class="sl" x="182" y="204" text-anchor="end">D1 SA15A</text>
+<path class="sw" d="M200 240v6M190 246h20M194 251h12M198 256h4"/>
+<polyline class="sw" points="230,160 310,160"/>
+<rect class="rs" x="244.0" y="152" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="146" text-anchor="middle">R4 220k</text>
+<circle class="sym" cx="330" cy="160" r="3.5"/>
+<polyline class="sw" points="330,160 330,240"/>
+<rect class="rs" x="322" y="178.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="204" text-anchor="end">R6 68k</text>
+<path class="sw" d="M330 240v6M320 246h20M324 251h12M328 256h4"/>
+<circle class="ring" cx="356" cy="160" r="24"/>
+<polyline class="sw" points="330,160 348,160"/>
+<path class="sw" style="stroke-width:3" d="M348 146v28"/>
+<polyline class="sw" points="348,154 366,138"/>
+<polyline class="sw" points="348,166 366,182"/>
+<path class="sym" d="M365 181l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="164" text-anchor="start">Q4 2N3904</text>
+<polyline class="sw" points="366,182 366,240"/>
+<path class="sw" d="M366 240v6M356 246h20M360 251h12M364 256h4"/>
+<polyline class="sw" points="366,138 366,100 634,100"/>
+<circle class="sym" cx="500" cy="100" r="3.5"/>
+<polyline class="sw" points="500,100 500,46"/>
+<rect class="rs" x="492" y="51.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="77" text-anchor="start">R8 10k</text>
+<text class="st" x="500" y="40" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="100" r="6"/>
+<text class="st" x="652" y="104" text-anchor="start">J2 RX</text>
+
+<polyline class="sw" points="156,440 330,440"/>
+<circle class="term" cx="150" cy="440" r="6"/>
+<text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
+<polyline class="sw" points="230,440 310,440"/>
+<rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<circle class="sym" cx="330" cy="440" r="3.5"/>
+<polyline class="sw" points="330,440 330,520"/>
+<rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
+<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
+<circle class="ring" cx="356" cy="440" r="24"/>
+<polyline class="sw" points="330,440 348,440"/>
+<path class="sw" style="stroke-width:3" d="M348 426v28"/>
+<polyline class="sw" points="348,434 366,418"/>
+<polyline class="sw" points="348,446 366,462"/>
+<path class="sym" d="M365 461l-10 -3l5 -7z"/>
+<text class="sl" x="390" y="444" text-anchor="start">Q2 2N3904</text>
+<polyline class="sw" points="366,462 366,520"/>
+<path class="sw" d="M366 520v6M356 526h20M360 531h12M364 536h4"/>
+<polyline class="sw" points="366,418 366,380 634,380"/>
+<circle class="sym" cx="500" cy="380" r="3.5"/>
+<polyline class="sw" points="500,380 500,326"/>
+<rect class="rs" x="492" y="331.0" width="16" height="44" rx="2"/>
+<text class="sl" x="514" y="357" text-anchor="start">R9 10k</text>
+<text class="st" x="500" y="320" text-anchor="middle">3V3</text>
+<circle class="term" cx="640" cy="380" r="6"/>
+<text class="st" x="652" y="384" text-anchor="start">J2 MON</text>
+
+<polyline class="sw" points="634,760 510,760"/>
+<circle class="term" cx="640" cy="760" r="6"/>
+<text class="st" x="652" y="764" text-anchor="start">J2 TX</text>
+<circle class="sym" cx="600" cy="760" r="3.5"/>
+<polyline class="sw" points="600,760 600,840"/>
+<rect class="rs" x="592" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="614" y="804" text-anchor="start">R13 10k</text>
+<path class="sw" d="M600 840v6M590 846h20M594 851h12M598 856h4"/>
+<polyline class="sw" points="520,760 590,760"/>
+<rect class="rs" x="529.0" y="752" width="52" height="16" rx="2"/>
+<text class="sl" x="555" y="746" text-anchor="middle">R3 10k</text>
+<circle class="sym" cx="510" cy="760" r="3.5"/>
+<polyline class="sw" points="510,760 510,840"/>
+<rect class="rs" x="502" y="778.0" width="16" height="44" rx="2"/>
+<text class="sl" x="524" y="804" text-anchor="start">R11 47k</text>
+<path class="sw" d="M510 840v6M500 846h20M504 851h12M508 856h4"/>
+<circle class="ring" cx="484" cy="760" r="24"/>
+<polyline class="sw" points="510,760 492,760"/>
+<path class="sw" style="stroke-width:3" d="M492 746v28"/>
+<polyline class="sw" points="492,754 474,738"/>
+<polyline class="sw" points="492,766 474,782"/>
+<path class="sym" d="M475 781l10 -3l-5 -7z"/>
+<text class="sl" x="450" y="764" text-anchor="end">Q3 2N3904</text>
+<polyline class="sw" points="474,782 474,840"/>
+<path class="sw" d="M474 840v6M464 846h20M468 851h12M472 856h4"/>
+<polyline class="sw" points="474,738 474,710 330,710"/>
+<polyline class="sw" points="350,710 440,710"/>
+<rect class="rs" x="369.0" y="702" width="52" height="16" rx="2"/>
+<text class="sl" x="395" y="696" text-anchor="middle">R1 10k</text>
+<circle class="sym" cx="330" cy="710" r="3.5"/>
+<polyline class="sw" points="330,710 330,640"/>
+<rect class="rs" x="322" y="653.0" width="16" height="44" rx="2"/>
+<text class="sl" x="344" y="679" text-anchor="start">R10 22k</text>
+<circle class="ring" cx="304" cy="710" r="24"/>
+<polyline class="sw" points="330,710 312,710"/>
+<path class="sw" style="stroke-width:3" d="M312 696v28"/>
+<polyline class="sw" points="312,716 294,732"/>
+<polyline class="sw" points="312,704 294,688"/>
+<path class="sym" d="M308 701l-10 -3l5 -7z"/>
+<text class="sl" x="270" y="714" text-anchor="end"></text>
+<text class="sl" x="262" y="714" text-anchor="end">Q1 2N3906</text>
+<polyline class="sw" points="294,688 294,640"/>
+<circle class="sym" cx="294" cy="640" r="3.5"/>
+<polyline class="sw" points="106,640 330,640"/>
+<circle class="term" cx="100" cy="640" r="6"/>
+<text class="st" x="88" y="644" text-anchor="end">J1 Red</text>
+<circle class="sym" cx="150" cy="640" r="3.5"/>
+<polyline class="sw" points="150,640 150,720"/>
+<path class="sym" d="M140 688h20l-10 -16z"/>
+<path class="sw" d="M135 668l3 4h24l3 4"/>
+<text class="sl" x="132" y="684" text-anchor="end">D2 SA15A</text>
+<path class="sw" d="M150 720v6M140 726h20M144 731h12M148 736h4"/>
+<polyline class="sw" points="294,732 294,820 106,820"/>
+<polyline class="sw" points="190,820 280,820"/>
+<rect class="rs" x="209.0" y="812" width="52" height="16" rx="2"/>
+<text class="sl" x="235" y="806" text-anchor="middle">R12 330 Ω 1 W</text>
+<circle class="term" cx="100" cy="820" r="6"/>
+<text class="st" x="88" y="824" text-anchor="end">J1 Green</text>
+<circle class="sym" cx="150" cy="820" r="3.5"/>
+<polyline class="sw" points="150,820 150,900"/>
+<path class="sym" d="M140 868h20l-10 -16z"/>
+<path class="sw" d="M135 848l3 4h24l3 4"/>
+<text class="sl" x="132" y="864" text-anchor="end">D3 SA15A</text>
+<path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
+<text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
+</svg>
+</div><div><p>TX high turns on Q3, which pulls Q1's base down through R1, and Q1 drives Green high from Red through R12. The two inversions cancel, so this path is <b>non-inverting</b>.</p><p>R13, R11 and R10 keep it off while the ESP32 boots or is unpowered.</p><p>R12 limits the current into a shorted Green to about 45 mA. It then dissipates up to 0.65 W, so it is a 1 W part.</p></div></div>
+
+<h2 id="protection">Protection</h2>
+<ul>
+<li><b>D1, D2, D3 (SA15A)</b> clamp surges on Yellow, Red and Green to about 24 V, below the transistors' 40 V rating. The 15 V
+standoff is above the 14.5 V Red can reach while the panel charges its battery. They are unidirectional, so they also clamp
+negative surges to about a volt.</li>
+<li><b>R4 and R5</b> limit what reaches the bases of Q4 and Q2 to microamps.</li>
+
+<li><b>There is no reverse-polarity protection.</b> With Red and Black swapped, D2 conducts and shorts the panel's keypad
+supply, so check the wiring with a meter first.</li>
+</ul>
+
+<h2 id="board">Board layout</h2>
+<p>24 × 12 holes, about 61 × 31 mm. The colored lines are bare tinned wire on the underside; there are no insulated
+wires. Upright parts have their body over the circled pad. The white bar on a diode is its cathode band, and the black bar on a
+transistor is its flat face.</p>
+<div class="toolbar"><button data-view="comp" aria-pressed="true">Component side</button>
+<button data-view="under" aria-pressed="false">Underside (mirrored)</button></div>
+<div id="netinfo"></div>
+<figure id="v-comp"><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" class="board" viewBox="0 0 974 498" role="img" aria-label="Perf board layout, 24 by 12 holes, component side">
+
+<rect class="bg" width="974" height="498"/>
+<rect class="pcb" x="73.0" y="43.0" width="816.0" height="408.0" rx="6"/>
+<text class="pm" x="90" y="467" text-anchor="middle">0</text>
+<text class="pm" x="260" y="467" text-anchor="middle">5</text>
+<text class="pm" x="430" y="467" text-anchor="middle">10</text>
+<text class="pm" x="600" y="467" text-anchor="middle">15</text>
+<text class="pm" x="770" y="467" text-anchor="middle">20</text>
+<text class="pm" x="950" y="64" text-anchor="middle">0</text>
+<text class="pm" x="950" y="234" text-anchor="middle">5</text>
+<text class="pm" x="950" y="404" text-anchor="middle">10</text>
+<circle class="hole" cx="90" cy="60" r="7"/>
+<circle class="hole" cx="90" cy="94" r="7"/>
+<circle class="hole" cx="90" cy="128" r="7"/>
+<circle class="hole" cx="90" cy="162" r="7"/>
+<circle class="hole" cx="90" cy="196" r="7"/>
+<circle class="hole" cx="90" cy="230" r="7"/>
+<circle class="hole" cx="90" cy="264" r="7"/>
+<circle class="hole" cx="90" cy="298" r="7"/>
+<circle class="hole" cx="90" cy="332" r="7"/>
+<circle class="hole" cx="90" cy="366" r="7"/>
+<circle class="hole" cx="90" cy="400" r="7"/>
+<circle class="hole" cx="90" cy="434" r="7"/>
+<circle class="hole" cx="124" cy="60" r="7"/>
+<circle class="hole" cx="124" cy="94" r="7"/>
+<circle class="hole" cx="124" cy="128" r="7"/>
+<circle class="hole" cx="124" cy="162" r="7"/>
+<circle class="hole" cx="124" cy="196" r="7"/>
+<circle class="hole" cx="124" cy="230" r="7"/>
+<circle class="hole" cx="124" cy="264" r="7"/>
+<circle class="hole" cx="124" cy="298" r="7"/>
+<circle class="hole" cx="124" cy="332" r="7"/>
+<circle class="hole" cx="124" cy="366" r="7"/>
+<circle class="hole" cx="124" cy="400" r="7"/>
+<circle class="hole" cx="124" cy="434" r="7"/>
+<circle class="hole" cx="158" cy="60" r="7"/>
+<circle class="hole" cx="158" cy="94" r="7"/>
+<circle class="hole" cx="158" cy="128" r="7"/>
+<circle class="hole" cx="158" cy="162" r="7"/>
+<circle class="hole" cx="158" cy="196" r="7"/>
+<circle class="hole" cx="158" cy="230" r="7"/>
+<circle class="hole" cx="158" cy="264" r="7"/>
+<circle class="hole" cx="158" cy="298" r="7"/>
+<circle class="hole" cx="158" cy="332" r="7"/>
+<circle class="hole" cx="158" cy="366" r="7"/>
+<circle class="hole" cx="158" cy="400" r="7"/>
+<circle class="hole" cx="158" cy="434" r="7"/>
+<circle class="hole" cx="192" cy="60" r="7"/>
+<circle class="hole" cx="192" cy="94" r="7"/>
+<circle class="hole" cx="192" cy="128" r="7"/>
+<circle class="hole" cx="192" cy="162" r="7"/>
+<circle class="hole" cx="192" cy="196" r="7"/>
+<circle class="hole" cx="192" cy="230" r="7"/>
+<circle class="hole" cx="192" cy="264" r="7"/>
+<circle class="hole" cx="192" cy="298" r="7"/>
+<circle class="hole" cx="192" cy="332" r="7"/>
+<circle class="hole" cx="192" cy="366" r="7"/>
+<circle class="hole" cx="192" cy="400" r="7"/>
+<circle class="hole" cx="192" cy="434" r="7"/>
+<circle class="hole" cx="226" cy="60" r="7"/>
+<circle class="hole" cx="226" cy="94" r="7"/>
+<circle class="hole" cx="226" cy="128" r="7"/>
+<circle class="hole" cx="226" cy="162" r="7"/>
+<circle class="hole" cx="226" cy="196" r="7"/>
+<circle class="hole" cx="226" cy="230" r="7"/>
+<circle class="hole" cx="226" cy="264" r="7"/>
+<circle class="hole" cx="226" cy="298" r="7"/>
+<circle class="hole" cx="226" cy="332" r="7"/>
+<circle class="hole" cx="226" cy="366" r="7"/>
+<circle class="hole" cx="226" cy="400" r="7"/>
+<circle class="hole" cx="226" cy="434" r="7"/>
+<circle class="hole" cx="260" cy="60" r="7"/>
+<circle class="hole" cx="260" cy="94" r="7"/>
+<circle class="hole" cx="260" cy="128" r="7"/>
+<circle class="hole" cx="260" cy="162" r="7"/>
+<circle class="hole" cx="260" cy="196" r="7"/>
+<circle class="hole" cx="260" cy="230" r="7"/>
+<circle class="hole" cx="260" cy="264" r="7"/>
+<circle class="hole" cx="260" cy="298" r="7"/>
+<circle class="hole" cx="260" cy="332" r="7"/>
+<circle class="hole" cx="260" cy="366" r="7"/>
+<circle class="hole" cx="260" cy="400" r="7"/>
+<circle class="hole" cx="260" cy="434" r="7"/>
+<circle class="hole" cx="294" cy="60" r="7"/>
+<circle class="hole" cx="294" cy="94" r="7"/>
+<circle class="hole" cx="294" cy="128" r="7"/>
+<circle class="hole" cx="294" cy="162" r="7"/>
+<circle class="hole" cx="294" cy="196" r="7"/>
+<circle class="hole" cx="294" cy="230" r="7"/>
+<circle class="hole" cx="294" cy="264" r="7"/>
+<circle class="hole" cx="294" cy="298" r="7"/>
+<circle class="hole" cx="294" cy="332" r="7"/>
+<circle class="hole" cx="294" cy="366" r="7"/>
+<circle class="hole" cx="294" cy="400" r="7"/>
+<circle class="hole" cx="294" cy="434" r="7"/>
+<circle class="hole" cx="328" cy="60" r="7"/>
+<circle class="hole" cx="328" cy="94" r="7"/>
+<circle class="hole" cx="328" cy="128" r="7"/>
+<circle class="hole" cx="328" cy="162" r="7"/>
+<circle class="hole" cx="328" cy="196" r="7"/>
+<circle class="hole" cx="328" cy="230" r="7"/>
+<circle class="hole" cx="328" cy="264" r="7"/>
+<circle class="hole" cx="328" cy="298" r="7"/>
+<circle class="hole" cx="328" cy="332" r="7"/>
+<circle class="hole" cx="328" cy="366" r="7"/>
+<circle class="hole" cx="328" cy="400" r="7"/>
+<circle class="hole" cx="328" cy="434" r="7"/>
+<circle class="hole" cx="362" cy="60" r="7"/>
+<circle class="hole" cx="362" cy="94" r="7"/>
+<circle class="hole" cx="362" cy="128" r="7"/>
+<circle class="hole" cx="362" cy="162" r="7"/>
+<circle class="hole" cx="362" cy="196" r="7"/>
+<circle class="hole" cx="362" cy="230" r="7"/>
+<circle class="hole" cx="362" cy="264" r="7"/>
+<circle class="hole" cx="362" cy="298" r="7"/>
+<circle class="hole" cx="362" cy="332" r="7"/>
+<circle class="hole" cx="362" cy="366" r="7"/>
+<circle class="hole" cx="362" cy="400" r="7"/>
+<circle class="hole" cx="362" cy="434" r="7"/>
+<circle class="hole" cx="396" cy="60" r="7"/>
+<circle class="hole" cx="396" cy="94" r="7"/>
+<circle class="hole" cx="396" cy="128" r="7"/>
+<circle class="hole" cx="396" cy="162" r="7"/>
+<circle class="hole" cx="396" cy="196" r="7"/>
+<circle class="hole" cx="396" cy="230" r="7"/>
+<circle class="hole" cx="396" cy="264" r="7"/>
+<circle class="hole" cx="396" cy="298" r="7"/>
+<circle class="hole" cx="396" cy="332" r="7"/>
+<circle class="hole" cx="396" cy="366" r="7"/>
+<circle class="hole" cx="396" cy="400" r="7"/>
+<circle class="hole" cx="396" cy="434" r="7"/>
+<circle class="hole" cx="430" cy="60" r="7"/>
+<circle class="hole" cx="430" cy="94" r="7"/>
+<circle class="hole" cx="430" cy="128" r="7"/>
+<circle class="hole" cx="430" cy="162" r="7"/>
+<circle class="hole" cx="430" cy="196" r="7"/>
+<circle class="hole" cx="430" cy="230" r="7"/>
+<circle class="hole" cx="430" cy="264" r="7"/>
+<circle class="hole" cx="430" cy="298" r="7"/>
+<circle class="hole" cx="430" cy="332" r="7"/>
+<circle class="hole" cx="430" cy="366" r="7"/>
+<circle class="hole" cx="430" cy="400" r="7"/>
+<circle class="hole" cx="430" cy="434" r="7"/>
+<circle class="hole" cx="464" cy="60" r="7"/>
+<circle class="hole" cx="464" cy="94" r="7"/>
+<circle class="hole" cx="464" cy="128" r="7"/>
+<circle class="hole" cx="464" cy="162" r="7"/>
+<circle class="hole" cx="464" cy="196" r="7"/>
+<circle class="hole" cx="464" cy="230" r="7"/>
+<circle class="hole" cx="464" cy="264" r="7"/>
+<circle class="hole" cx="464" cy="298" r="7"/>
+<circle class="hole" cx="464" cy="332" r="7"/>
+<circle class="hole" cx="464" cy="366" r="7"/>
+<circle class="hole" cx="464" cy="400" r="7"/>
+<circle class="hole" cx="464" cy="434" r="7"/>
+<circle class="hole" cx="498" cy="60" r="7"/>
+<circle class="hole" cx="498" cy="94" r="7"/>
+<circle class="hole" cx="498" cy="128" r="7"/>
+<circle class="hole" cx="498" cy="162" r="7"/>
+<circle class="hole" cx="498" cy="196" r="7"/>
+<circle class="hole" cx="498" cy="230" r="7"/>
+<circle class="hole" cx="498" cy="264" r="7"/>
+<circle class="hole" cx="498" cy="298" r="7"/>
+<circle class="hole" cx="498" cy="332" r="7"/>
+<circle class="hole" cx="498" cy="366" r="7"/>
+<circle class="hole" cx="498" cy="400" r="7"/>
+<circle class="hole" cx="498" cy="434" r="7"/>
+<circle class="hole" cx="532" cy="60" r="7"/>
+<circle class="hole" cx="532" cy="94" r="7"/>
+<circle class="hole" cx="532" cy="128" r="7"/>
+<circle class="hole" cx="532" cy="162" r="7"/>
+<circle class="hole" cx="532" cy="196" r="7"/>
+<circle class="hole" cx="532" cy="230" r="7"/>
+<circle class="hole" cx="532" cy="264" r="7"/>
+<circle class="hole" cx="532" cy="298" r="7"/>
+<circle class="hole" cx="532" cy="332" r="7"/>
+<circle class="hole" cx="532" cy="366" r="7"/>
+<circle class="hole" cx="532" cy="400" r="7"/>
+<circle class="hole" cx="532" cy="434" r="7"/>
+<circle class="hole" cx="566" cy="60" r="7"/>
+<circle class="hole" cx="566" cy="94" r="7"/>
+<circle class="hole" cx="566" cy="128" r="7"/>
+<circle class="hole" cx="566" cy="162" r="7"/>
+<circle class="hole" cx="566" cy="196" r="7"/>
+<circle class="hole" cx="566" cy="230" r="7"/>
+<circle class="hole" cx="566" cy="264" r="7"/>
+<circle class="hole" cx="566" cy="298" r="7"/>
+<circle class="hole" cx="566" cy="332" r="7"/>
+<circle class="hole" cx="566" cy="366" r="7"/>
+<circle class="hole" cx="566" cy="400" r="7"/>
+<circle class="hole" cx="566" cy="434" r="7"/>
+<circle class="hole" cx="600" cy="60" r="7"/>
+<circle class="hole" cx="600" cy="94" r="7"/>
+<circle class="hole" cx="600" cy="128" r="7"/>
+<circle class="hole" cx="600" cy="162" r="7"/>
+<circle class="hole" cx="600" cy="196" r="7"/>
+<circle class="hole" cx="600" cy="230" r="7"/>
+<circle class="hole" cx="600" cy="264" r="7"/>
+<circle class="hole" cx="600" cy="298" r="7"/>
+<circle class="hole" cx="600" cy="332" r="7"/>
+<circle class="hole" cx="600" cy="366" r="7"/>
+<circle class="hole" cx="600" cy="400" r="7"/>
+<circle class="hole" cx="600" cy="434" r="7"/>
+<circle class="hole" cx="634" cy="60" r="7"/>
+<circle class="hole" cx="634" cy="94" r="7"/>
+<circle class="hole" cx="634" cy="128" r="7"/>
+<circle class="hole" cx="634" cy="162" r="7"/>
+<circle class="hole" cx="634" cy="196" r="7"/>
+<circle class="hole" cx="634" cy="230" r="7"/>
+<circle class="hole" cx="634" cy="264" r="7"/>
+<circle class="hole" cx="634" cy="298" r="7"/>
+<circle class="hole" cx="634" cy="332" r="7"/>
+<circle class="hole" cx="634" cy="366" r="7"/>
+<circle class="hole" cx="634" cy="400" r="7"/>
+<circle class="hole" cx="634" cy="434" r="7"/>
+<circle class="hole" cx="668" cy="60" r="7"/>
+<circle class="hole" cx="668" cy="94" r="7"/>
+<circle class="hole" cx="668" cy="128" r="7"/>
+<circle class="hole" cx="668" cy="162" r="7"/>
+<circle class="hole" cx="668" cy="196" r="7"/>
+<circle class="hole" cx="668" cy="230" r="7"/>
+<circle class="hole" cx="668" cy="264" r="7"/>
+<circle class="hole" cx="668" cy="298" r="7"/>
+<circle class="hole" cx="668" cy="332" r="7"/>
+<circle class="hole" cx="668" cy="366" r="7"/>
+<circle class="hole" cx="668" cy="400" r="7"/>
+<circle class="hole" cx="668" cy="434" r="7"/>
+<circle class="hole" cx="702" cy="60" r="7"/>
+<circle class="hole" cx="702" cy="94" r="7"/>
+<circle class="hole" cx="702" cy="128" r="7"/>
+<circle class="hole" cx="702" cy="162" r="7"/>
+<circle class="hole" cx="702" cy="196" r="7"/>
+<circle class="hole" cx="702" cy="230" r="7"/>
+<circle class="hole" cx="702" cy="264" r="7"/>
+<circle class="hole" cx="702" cy="298" r="7"/>
+<circle class="hole" cx="702" cy="332" r="7"/>
+<circle class="hole" cx="702" cy="366" r="7"/>
+<circle class="hole" cx="702" cy="400" r="7"/>
+<circle class="hole" cx="702" cy="434" r="7"/>
+<circle class="hole" cx="736" cy="60" r="7"/>
+<circle class="hole" cx="736" cy="94" r="7"/>
+<circle class="hole" cx="736" cy="128" r="7"/>
+<circle class="hole" cx="736" cy="162" r="7"/>
+<circle class="hole" cx="736" cy="196" r="7"/>
+<circle class="hole" cx="736" cy="230" r="7"/>
+<circle class="hole" cx="736" cy="264" r="7"/>
+<circle class="hole" cx="736" cy="298" r="7"/>
+<circle class="hole" cx="736" cy="332" r="7"/>
+<circle class="hole" cx="736" cy="366" r="7"/>
+<circle class="hole" cx="736" cy="400" r="7"/>
+<circle class="hole" cx="736" cy="434" r="7"/>
+<circle class="hole" cx="770" cy="60" r="7"/>
+<circle class="hole" cx="770" cy="94" r="7"/>
+<circle class="hole" cx="770" cy="128" r="7"/>
+<circle class="hole" cx="770" cy="162" r="7"/>
+<circle class="hole" cx="770" cy="196" r="7"/>
+<circle class="hole" cx="770" cy="230" r="7"/>
+<circle class="hole" cx="770" cy="264" r="7"/>
+<circle class="hole" cx="770" cy="298" r="7"/>
+<circle class="hole" cx="770" cy="332" r="7"/>
+<circle class="hole" cx="770" cy="366" r="7"/>
+<circle class="hole" cx="770" cy="400" r="7"/>
+<circle class="hole" cx="770" cy="434" r="7"/>
+<circle class="hole" cx="804" cy="60" r="7"/>
+<circle class="hole" cx="804" cy="94" r="7"/>
+<circle class="hole" cx="804" cy="128" r="7"/>
+<circle class="hole" cx="804" cy="162" r="7"/>
+<circle class="hole" cx="804" cy="196" r="7"/>
+<circle class="hole" cx="804" cy="230" r="7"/>
+<circle class="hole" cx="804" cy="264" r="7"/>
+<circle class="hole" cx="804" cy="298" r="7"/>
+<circle class="hole" cx="804" cy="332" r="7"/>
+<circle class="hole" cx="804" cy="366" r="7"/>
+<circle class="hole" cx="804" cy="400" r="7"/>
+<circle class="hole" cx="804" cy="434" r="7"/>
+<circle class="hole" cx="838" cy="60" r="7"/>
+<circle class="hole" cx="838" cy="94" r="7"/>
+<circle class="hole" cx="838" cy="128" r="7"/>
+<circle class="hole" cx="838" cy="162" r="7"/>
+<circle class="hole" cx="838" cy="196" r="7"/>
+<circle class="hole" cx="838" cy="230" r="7"/>
+<circle class="hole" cx="838" cy="264" r="7"/>
+<circle class="hole" cx="838" cy="298" r="7"/>
+<circle class="hole" cx="838" cy="332" r="7"/>
+<circle class="hole" cx="838" cy="366" r="7"/>
+<circle class="hole" cx="838" cy="400" r="7"/>
+<circle class="hole" cx="838" cy="434" r="7"/>
+<circle class="hole" cx="872" cy="60" r="7"/>
+<circle class="hole" cx="872" cy="94" r="7"/>
+<circle class="hole" cx="872" cy="128" r="7"/>
+<circle class="hole" cx="872" cy="162" r="7"/>
+<circle class="hole" cx="872" cy="196" r="7"/>
+<circle class="hole" cx="872" cy="230" r="7"/>
+<circle class="hole" cx="872" cy="264" r="7"/>
+<circle class="hole" cx="872" cy="298" r="7"/>
+<circle class="hole" cx="872" cy="332" r="7"/>
+<circle class="hole" cx="872" cy="366" r="7"/>
+<circle class="hole" cx="872" cy="400" r="7"/>
+<circle class="hole" cx="872" cy="434" r="7"/>
+<polyline class="wire" data-net="YEL" style="stroke:#c99400" points="90,94 192,94"><title>YEL</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="90,162 872,162 872,434 362,434"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="396,128 396,162"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="634,162 634,196"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="600,162 600,196"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="396,400 396,434"><title>GND</title></polyline>
+<polyline class="wire" data-net="RED" style="stroke:#c1121f" points="90,230 430,230"><title>RED</title></polyline>
+<polyline class="wire" data-net="GRN" style="stroke:#178a35" points="90,298 192,298"><title>GRN</title></polyline>
+<polyline class="wire" data-net="GRN" style="stroke:#178a35" points="158,298 158,366 192,366"><title>GRN</title></polyline>
+<polyline class="wire" data-net="Q4B" style="stroke:#777" points="328,94 396,94"><title>Q4B</title></polyline>
+<polyline class="wire" data-net="RX" style="stroke:#0b6fc2" points="396,60 430,60 430,128 838,128"><title>RX</title></polyline>
+<polyline class="wire" data-net="V33" style="stroke:#d06a00" points="566,60 770,60 770,94 838,94"><title>V33</title></polyline>
+<polyline class="wire" data-net="Q1B" style="stroke:#777" points="396,264 464,264"><title>Q1B</title></polyline>
+<polyline class="wire" data-net="Q1C" style="stroke:#777" points="362,298 396,298"><title>Q1C</title></polyline>
+<polyline class="wire" data-net="Q3C" style="stroke:#777" points="600,264 634,264"><title>Q3C</title></polyline>
+<polyline class="wire" data-net="Q3B" style="stroke:#777" points="600,230 668,230"><title>Q3B</title></polyline>
+<polyline class="wire" data-net="TX" style="stroke:#7a3fb0" points="668,196 838,196"><title>TX</title></polyline>
+<polyline class="wire" data-net="Q2B" style="stroke:#777" points="328,366 396,366"><title>Q2B</title></polyline>
+<polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="396,332 770,332 770,230 838,230"><title>MON</title></polyline>
+<g>
+<g><title>J1 ECP bus</title>
+<rect class="blk" x="25.4" y="60.0" width="79.9" height="272.0" rx="3"/>
+</g>
+<g><title>J2 to ESP32</title>
+<rect class="hdr" x="822.7" y="78.7" width="30.6" height="166.6" rx="2"/>
+</g>
+<g><title>D1 SA15A</title>
+<line class="lead" x1="158" y1="94" x2="158" y2="162"/>
+<circle class="tvs" cx="158" cy="94" r="24.1"/>
+<path class="band" d="M139 81h38"/>
+</g>
+<g><title>D2 SA15A</title>
+<line class="lead" x1="192" y1="230" x2="192" y2="162"/>
+<circle class="tvs" cx="192" cy="230" r="24.1"/>
+<path class="band" d="M173 243h38"/>
+</g>
+<g><title>D3 SA15A</title>
+<line class="lead" x1="158" y1="298" x2="124" y2="162"/>
+<circle class="tvs" cx="158" cy="298" r="24.1"/>
+<path class="band" d="M139 311h38"/>
+</g>
+<g><title>R4 220k</title>
+<line class="lead" x1="192" y1="94" x2="328" y2="94"/>
+<rect class="rbody" x="217.5" y="78.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R6 68k</title>
+<line class="lead" x1="362" y1="94" x2="362" y2="162"/>
+<circle class="rbody" cx="362" cy="94" r="16.0"/>
+</g>
+<g><title>Q4 2N3904</title>
+<path class="to92" d="M411.29999999999995 46.4Q363.70000000000005 46.4 363.70000000000005 94.0T411.29999999999995 141.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M411.29999999999995 46.4V141.6"/>
+</g>
+<g><title>R8 10k</title>
+<line class="lead" x1="430" y1="60" x2="566" y2="60"/>
+<rect class="rbody" x="455.5" y="44.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>Q1 2N3906</title>
+<path class="to92" d="M380.70000000000005 216.39999999999998Q428.29999999999995 216.39999999999998 428.29999999999995 264.0T380.70000000000005 311.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M380.70000000000005 216.39999999999998V311.6"/>
+</g>
+<g><title>R12 330R 1W</title>
+<line class="lead" x1="192" y1="298" x2="362" y2="298"/>
+<rect class="r1w" x="216.8" y="275.9" width="120.4" height="44.2" rx="5"/>
+</g>
+<g><title>R10 22k</title>
+<line class="lead" x1="430" y1="264" x2="430" y2="230"/>
+<circle class="rbody" cx="430" cy="264" r="16.0"/>
+</g>
+<g><title>R1 10k</title>
+<line class="lead" x1="464" y1="264" x2="600" y2="264"/>
+<rect class="rbody" x="489.5" y="248.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R11 47k</title>
+<line class="lead" x1="600" y1="230" x2="600" y2="196"/>
+<circle class="rbody" cx="600" cy="230" r="16.0"/>
+</g>
+<g><title>Q3 2N3904</title>
+<path class="to92" d="M618.7 182.4Q666.3 182.4 666.3 230.0T618.7 277.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M618.7 182.4V277.6"/>
+</g>
+<g><title>R3 10k</title>
+<line class="lead" x1="668" y1="230" x2="668" y2="196"/>
+<circle class="rbody" cx="668" cy="230" r="16.0"/>
+</g>
+<g><title>R13 10k</title>
+<line class="lead" x1="702" y1="196" x2="702" y2="162"/>
+<circle class="rbody" cx="702" cy="196" r="16.0"/>
+</g>
+<g><title>R5 100k</title>
+<line class="lead" x1="192" y1="366" x2="328" y2="366"/>
+<rect class="rbody" x="217.5" y="350.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R7 100k</title>
+<line class="lead" x1="362" y1="366" x2="362" y2="434"/>
+<circle class="rbody" cx="362" cy="366" r="16.0"/>
+</g>
+<g><title>Q2 2N3904</title>
+<path class="to92" d="M411.29999999999995 318.4Q363.70000000000005 318.4 363.70000000000005 366.0T411.29999999999995 413.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M411.29999999999995 318.4V413.6"/>
+</g>
+<g><title>R9 10k</title>
+<line class="lead" x1="770" y1="94" x2="770" y2="230"/>
+<rect class="rbody" x="754.0" y="119.5" width="32.0" height="85.0" rx="5"/>
+</g>
+</g>
+<circle class="pad" data-net="YEL" cx="90" cy="94" r="4.2"><title>J1.YEL · YEL</title></circle>
+<text class="pw" x="53" y="98" text-anchor="middle">YEL</text>
+<circle class="pad" data-net="GND" cx="90" cy="162" r="4.2"><title>J1.BLK · GND</title></circle>
+<text class="pw" x="53" y="166" text-anchor="middle">BLK</text>
+<circle class="pad" data-net="RED" cx="90" cy="230" r="4.2"><title>J1.RED · RED</title></circle>
+<text class="pw" x="53" y="234" text-anchor="middle">RED</text>
+<circle class="pad" data-net="GRN" cx="90" cy="298" r="4.2"><title>J1.GRN · GRN</title></circle>
+<text class="pw" x="53" y="302" text-anchor="middle">GRN</text>
+<circle class="pad" data-net="V33" cx="838" cy="94" r="4.2"><title>J2.3V3 · V33</title></circle>
+<text class="pl" x="894" y="98" text-anchor="start">3V3</text>
+<circle class="pad" data-net="RX" cx="838" cy="128" r="4.2"><title>J2.RX · RX</title></circle>
+<text class="pl" x="894" y="132" text-anchor="start">RX</text>
+<circle class="pad" data-net="GND" cx="838" cy="162" r="4.2"><title>J2.GND · GND</title></circle>
+<text class="pl" x="894" y="166" text-anchor="start">GND</text>
+<circle class="pad" data-net="TX" cx="838" cy="196" r="4.2"><title>J2.TX · TX</title></circle>
+<text class="pl" x="894" y="200" text-anchor="start">TX</text>
+<circle class="pad" data-net="MON" cx="838" cy="230" r="4.2"><title>J2.MON · MON</title></circle>
+<text class="pl" x="894" y="234" text-anchor="start">MON</text>
+<circle class="pad" data-net="YEL" cx="158" cy="94" r="4.2"><title>D1.K · YEL</title></circle>
+<circle class="pad" data-net="GND" cx="158" cy="162" r="4.2"><title>D1.A · GND</title></circle>
+<text class="pl" x="177" y="135" text-anchor="start">D1 SA15A</text>
+<circle class="pad" data-net="RED" cx="192" cy="230" r="4.2"><title>D2.K · RED</title></circle>
+<circle class="pad" data-net="GND" cx="192" cy="162" r="4.2"><title>D2.A · GND</title></circle>
+<text class="pl" x="212" y="210" text-anchor="start">D2 SA15A</text>
+<circle class="pad" data-net="GRN" cx="158" cy="298" r="4.2"><title>D3.K · GRN</title></circle>
+<circle class="pad" data-net="GND" cx="124" cy="162" r="4.2"><title>D3.A · GND</title></circle>
+<text class="pl" x="182" y="274" text-anchor="start">D3 SA15A</text>
+<circle class="pad" data-net="YEL" cx="192" cy="94" r="4.2"><title>R4.1 · YEL</title></circle>
+<circle class="pad" data-net="Q4B" cx="328" cy="94" r="4.2"><title>R4.2 · Q4B</title></circle>
+<text class="pl" x="260" y="98" text-anchor="middle">R4 220k</text>
+<circle class="pad" data-net="Q4B" cx="362" cy="94" r="4.2"><title>R6.1 · Q4B</title></circle>
+<circle class="pad" data-net="GND" cx="362" cy="162" r="4.2"><title>R6.2 · GND</title></circle>
+<text class="pl" x="352" y="135" text-anchor="end">R6 68k</text>
+<circle class="pad" data-net="RX" cx="396" cy="60" r="4.2"><title>Q4.C · RX</title></circle>
+<text class="pm" x="417" y="51" text-anchor="middle">C</text>
+<circle class="pad" data-net="Q4B" cx="396" cy="94" r="4.2"><title>Q4.B · Q4B</title></circle>
+<text class="pm" x="417" y="85" text-anchor="middle">B</text>
+<circle class="pad" data-net="GND" cx="396" cy="128" r="4.2"><title>Q4.E · GND</title></circle>
+<text class="pm" x="417" y="119" text-anchor="middle">E</text>
+<text class="pl" x="396" y="34" text-anchor="middle">Q4 2N3904</text>
+<circle class="pad" data-net="RX" cx="430" cy="60" r="4.2"><title>R8.1 · RX</title></circle>
+<circle class="pad" data-net="V33" cx="566" cy="60" r="4.2"><title>R8.2 · V33</title></circle>
+<text class="pl" x="498" y="64" text-anchor="middle">R8 10k</text>
+<circle class="pad" data-net="RED" cx="396" cy="230" r="4.2"><title>Q1.E · RED</title></circle>
+<text class="pm" x="375" y="221" text-anchor="middle">E</text>
+<circle class="pad" data-net="Q1B" cx="396" cy="264" r="4.2"><title>Q1.B · Q1B</title></circle>
+<text class="pm" x="375" y="255" text-anchor="middle">B</text>
+<circle class="pad" data-net="Q1C" cx="396" cy="298" r="4.2"><title>Q1.C · Q1C</title></circle>
+<text class="pm" x="375" y="289" text-anchor="middle">C</text>
+<text class="pl" x="372" y="256" text-anchor="end">Q1 2N3906</text>
+<circle class="pad" data-net="GRN" cx="192" cy="298" r="4.2"><title>R12.1 · GRN</title></circle>
+<circle class="pad" data-net="Q1C" cx="362" cy="298" r="4.2"><title>R12.2 · Q1C</title></circle>
+<text class="pl" x="277" y="302" text-anchor="middle">R12 330R 1W</text>
+<circle class="pad" data-net="Q1B" cx="430" cy="264" r="4.2"><title>R10.1 · Q1B</title></circle>
+<circle class="pad" data-net="RED" cx="430" cy="230" r="4.2"><title>R10.2 · RED</title></circle>
+<text class="pl" x="444" y="238" text-anchor="start">R10 22k</text>
+<circle class="pad" data-net="Q1B" cx="464" cy="264" r="4.2"><title>R1.1 · Q1B</title></circle>
+<circle class="pad" data-net="Q3C" cx="600" cy="264" r="4.2"><title>R1.2 · Q3C</title></circle>
+<text class="pl" x="532" y="268" text-anchor="middle">R1 10k</text>
+<circle class="pad" data-net="Q3B" cx="600" cy="230" r="4.2"><title>R11.1 · Q3B</title></circle>
+<circle class="pad" data-net="GND" cx="600" cy="196" r="4.2"><title>R11.2 · GND</title></circle>
+<text class="pl" x="586" y="215" text-anchor="end">R11 47k</text>
+<circle class="pad" data-net="GND" cx="634" cy="196" r="4.2"><title>Q3.E · GND</title></circle>
+<text class="pm" x="613" y="187" text-anchor="middle">E</text>
+<circle class="pad" data-net="Q3B" cx="634" cy="230" r="4.2"><title>Q3.B · Q3B</title></circle>
+<text class="pm" x="613" y="221" text-anchor="middle">B</text>
+<circle class="pad" data-net="Q3C" cx="634" cy="264" r="4.2"><title>Q3.C · Q3C</title></circle>
+<text class="pm" x="613" y="255" text-anchor="middle">C</text>
+<text class="pl" x="641" y="298" text-anchor="middle">Q3 2N3904</text>
+<circle class="pad" data-net="Q3B" cx="668" cy="230" r="4.2"><title>R3.1 · Q3B</title></circle>
+<circle class="pad" data-net="TX" cx="668" cy="196" r="4.2"><title>R3.2 · TX</title></circle>
+<text class="pl" x="683" y="256" text-anchor="start">R3 10k</text>
+<circle class="pad" data-net="TX" cx="702" cy="196" r="4.2"><title>R13.1 · TX</title></circle>
+<circle class="pad" data-net="GND" cx="702" cy="162" r="4.2"><title>R13.2 · GND</title></circle>
+<text class="pl" x="688" y="225" text-anchor="start">R13 10k</text>
+<circle class="pad" data-net="GRN" cx="192" cy="366" r="4.2"><title>R5.1 · GRN</title></circle>
+<circle class="pad" data-net="Q2B" cx="328" cy="366" r="4.2"><title>R5.2 · Q2B</title></circle>
+<text class="pl" x="260" y="370" text-anchor="middle">R5 100k</text>
+<circle class="pad" data-net="Q2B" cx="362" cy="366" r="4.2"><title>R7.1 · Q2B</title></circle>
+<circle class="pad" data-net="GND" cx="362" cy="434" r="4.2"><title>R7.2 · GND</title></circle>
+<text class="pl" x="352" y="424" text-anchor="end">R7 100k</text>
+<circle class="pad" data-net="MON" cx="396" cy="332" r="4.2"><title>Q2.C · MON</title></circle>
+<text class="pm" x="417" y="323" text-anchor="middle">C</text>
+<circle class="pad" data-net="Q2B" cx="396" cy="366" r="4.2"><title>Q2.B · Q2B</title></circle>
+<text class="pm" x="417" y="357" text-anchor="middle">B</text>
+<circle class="pad" data-net="GND" cx="396" cy="400" r="4.2"><title>Q2.E · GND</title></circle>
+<text class="pm" x="417" y="391" text-anchor="middle">E</text>
+<text class="pl" x="428" y="386" text-anchor="start">Q2 2N3904</text>
+<circle class="pad" data-net="V33" cx="770" cy="94" r="4.2"><title>R9.1 · V33</title></circle>
+<circle class="pad" data-net="MON" cx="770" cy="230" r="4.2"><title>R9.2 · MON</title></circle>
+<text class="pl" x="751" y="120" text-anchor="end">R9 10k</text>
+<text class="pl" x="63" y="45" text-anchor="middle">J1</text>
+<text class="pl" x="838" y="34" text-anchor="middle">J2 to ESP32</text>
+</svg>
+</div>
+<figcaption>Component side.</figcaption></figure>
+<figure id="v-under" hidden><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" class="board" viewBox="0 0 974 498" role="img" aria-label="Perf board layout, 24 by 12 holes, underside, mirrored">
+
+<rect class="bg" width="974" height="498"/>
+<rect class="pcb" x="85.0" y="43.0" width="816.0" height="408.0" rx="6"/>
+<text class="pm" x="884" y="467" text-anchor="middle">0</text>
+<text class="pm" x="714" y="467" text-anchor="middle">5</text>
+<text class="pm" x="544" y="467" text-anchor="middle">10</text>
+<text class="pm" x="374" y="467" text-anchor="middle">15</text>
+<text class="pm" x="204" y="467" text-anchor="middle">20</text>
+<text class="pm" x="24" y="64" text-anchor="middle">0</text>
+<text class="pm" x="24" y="234" text-anchor="middle">5</text>
+<text class="pm" x="24" y="404" text-anchor="middle">10</text>
+<circle class="hole" cx="884" cy="60" r="7"/>
+<circle class="hole" cx="884" cy="94" r="7"/>
+<circle class="hole" cx="884" cy="128" r="7"/>
+<circle class="hole" cx="884" cy="162" r="7"/>
+<circle class="hole" cx="884" cy="196" r="7"/>
+<circle class="hole" cx="884" cy="230" r="7"/>
+<circle class="hole" cx="884" cy="264" r="7"/>
+<circle class="hole" cx="884" cy="298" r="7"/>
+<circle class="hole" cx="884" cy="332" r="7"/>
+<circle class="hole" cx="884" cy="366" r="7"/>
+<circle class="hole" cx="884" cy="400" r="7"/>
+<circle class="hole" cx="884" cy="434" r="7"/>
+<circle class="hole" cx="850" cy="60" r="7"/>
+<circle class="hole" cx="850" cy="94" r="7"/>
+<circle class="hole" cx="850" cy="128" r="7"/>
+<circle class="hole" cx="850" cy="162" r="7"/>
+<circle class="hole" cx="850" cy="196" r="7"/>
+<circle class="hole" cx="850" cy="230" r="7"/>
+<circle class="hole" cx="850" cy="264" r="7"/>
+<circle class="hole" cx="850" cy="298" r="7"/>
+<circle class="hole" cx="850" cy="332" r="7"/>
+<circle class="hole" cx="850" cy="366" r="7"/>
+<circle class="hole" cx="850" cy="400" r="7"/>
+<circle class="hole" cx="850" cy="434" r="7"/>
+<circle class="hole" cx="816" cy="60" r="7"/>
+<circle class="hole" cx="816" cy="94" r="7"/>
+<circle class="hole" cx="816" cy="128" r="7"/>
+<circle class="hole" cx="816" cy="162" r="7"/>
+<circle class="hole" cx="816" cy="196" r="7"/>
+<circle class="hole" cx="816" cy="230" r="7"/>
+<circle class="hole" cx="816" cy="264" r="7"/>
+<circle class="hole" cx="816" cy="298" r="7"/>
+<circle class="hole" cx="816" cy="332" r="7"/>
+<circle class="hole" cx="816" cy="366" r="7"/>
+<circle class="hole" cx="816" cy="400" r="7"/>
+<circle class="hole" cx="816" cy="434" r="7"/>
+<circle class="hole" cx="782" cy="60" r="7"/>
+<circle class="hole" cx="782" cy="94" r="7"/>
+<circle class="hole" cx="782" cy="128" r="7"/>
+<circle class="hole" cx="782" cy="162" r="7"/>
+<circle class="hole" cx="782" cy="196" r="7"/>
+<circle class="hole" cx="782" cy="230" r="7"/>
+<circle class="hole" cx="782" cy="264" r="7"/>
+<circle class="hole" cx="782" cy="298" r="7"/>
+<circle class="hole" cx="782" cy="332" r="7"/>
+<circle class="hole" cx="782" cy="366" r="7"/>
+<circle class="hole" cx="782" cy="400" r="7"/>
+<circle class="hole" cx="782" cy="434" r="7"/>
+<circle class="hole" cx="748" cy="60" r="7"/>
+<circle class="hole" cx="748" cy="94" r="7"/>
+<circle class="hole" cx="748" cy="128" r="7"/>
+<circle class="hole" cx="748" cy="162" r="7"/>
+<circle class="hole" cx="748" cy="196" r="7"/>
+<circle class="hole" cx="748" cy="230" r="7"/>
+<circle class="hole" cx="748" cy="264" r="7"/>
+<circle class="hole" cx="748" cy="298" r="7"/>
+<circle class="hole" cx="748" cy="332" r="7"/>
+<circle class="hole" cx="748" cy="366" r="7"/>
+<circle class="hole" cx="748" cy="400" r="7"/>
+<circle class="hole" cx="748" cy="434" r="7"/>
+<circle class="hole" cx="714" cy="60" r="7"/>
+<circle class="hole" cx="714" cy="94" r="7"/>
+<circle class="hole" cx="714" cy="128" r="7"/>
+<circle class="hole" cx="714" cy="162" r="7"/>
+<circle class="hole" cx="714" cy="196" r="7"/>
+<circle class="hole" cx="714" cy="230" r="7"/>
+<circle class="hole" cx="714" cy="264" r="7"/>
+<circle class="hole" cx="714" cy="298" r="7"/>
+<circle class="hole" cx="714" cy="332" r="7"/>
+<circle class="hole" cx="714" cy="366" r="7"/>
+<circle class="hole" cx="714" cy="400" r="7"/>
+<circle class="hole" cx="714" cy="434" r="7"/>
+<circle class="hole" cx="680" cy="60" r="7"/>
+<circle class="hole" cx="680" cy="94" r="7"/>
+<circle class="hole" cx="680" cy="128" r="7"/>
+<circle class="hole" cx="680" cy="162" r="7"/>
+<circle class="hole" cx="680" cy="196" r="7"/>
+<circle class="hole" cx="680" cy="230" r="7"/>
+<circle class="hole" cx="680" cy="264" r="7"/>
+<circle class="hole" cx="680" cy="298" r="7"/>
+<circle class="hole" cx="680" cy="332" r="7"/>
+<circle class="hole" cx="680" cy="366" r="7"/>
+<circle class="hole" cx="680" cy="400" r="7"/>
+<circle class="hole" cx="680" cy="434" r="7"/>
+<circle class="hole" cx="646" cy="60" r="7"/>
+<circle class="hole" cx="646" cy="94" r="7"/>
+<circle class="hole" cx="646" cy="128" r="7"/>
+<circle class="hole" cx="646" cy="162" r="7"/>
+<circle class="hole" cx="646" cy="196" r="7"/>
+<circle class="hole" cx="646" cy="230" r="7"/>
+<circle class="hole" cx="646" cy="264" r="7"/>
+<circle class="hole" cx="646" cy="298" r="7"/>
+<circle class="hole" cx="646" cy="332" r="7"/>
+<circle class="hole" cx="646" cy="366" r="7"/>
+<circle class="hole" cx="646" cy="400" r="7"/>
+<circle class="hole" cx="646" cy="434" r="7"/>
+<circle class="hole" cx="612" cy="60" r="7"/>
+<circle class="hole" cx="612" cy="94" r="7"/>
+<circle class="hole" cx="612" cy="128" r="7"/>
+<circle class="hole" cx="612" cy="162" r="7"/>
+<circle class="hole" cx="612" cy="196" r="7"/>
+<circle class="hole" cx="612" cy="230" r="7"/>
+<circle class="hole" cx="612" cy="264" r="7"/>
+<circle class="hole" cx="612" cy="298" r="7"/>
+<circle class="hole" cx="612" cy="332" r="7"/>
+<circle class="hole" cx="612" cy="366" r="7"/>
+<circle class="hole" cx="612" cy="400" r="7"/>
+<circle class="hole" cx="612" cy="434" r="7"/>
+<circle class="hole" cx="578" cy="60" r="7"/>
+<circle class="hole" cx="578" cy="94" r="7"/>
+<circle class="hole" cx="578" cy="128" r="7"/>
+<circle class="hole" cx="578" cy="162" r="7"/>
+<circle class="hole" cx="578" cy="196" r="7"/>
+<circle class="hole" cx="578" cy="230" r="7"/>
+<circle class="hole" cx="578" cy="264" r="7"/>
+<circle class="hole" cx="578" cy="298" r="7"/>
+<circle class="hole" cx="578" cy="332" r="7"/>
+<circle class="hole" cx="578" cy="366" r="7"/>
+<circle class="hole" cx="578" cy="400" r="7"/>
+<circle class="hole" cx="578" cy="434" r="7"/>
+<circle class="hole" cx="544" cy="60" r="7"/>
+<circle class="hole" cx="544" cy="94" r="7"/>
+<circle class="hole" cx="544" cy="128" r="7"/>
+<circle class="hole" cx="544" cy="162" r="7"/>
+<circle class="hole" cx="544" cy="196" r="7"/>
+<circle class="hole" cx="544" cy="230" r="7"/>
+<circle class="hole" cx="544" cy="264" r="7"/>
+<circle class="hole" cx="544" cy="298" r="7"/>
+<circle class="hole" cx="544" cy="332" r="7"/>
+<circle class="hole" cx="544" cy="366" r="7"/>
+<circle class="hole" cx="544" cy="400" r="7"/>
+<circle class="hole" cx="544" cy="434" r="7"/>
+<circle class="hole" cx="510" cy="60" r="7"/>
+<circle class="hole" cx="510" cy="94" r="7"/>
+<circle class="hole" cx="510" cy="128" r="7"/>
+<circle class="hole" cx="510" cy="162" r="7"/>
+<circle class="hole" cx="510" cy="196" r="7"/>
+<circle class="hole" cx="510" cy="230" r="7"/>
+<circle class="hole" cx="510" cy="264" r="7"/>
+<circle class="hole" cx="510" cy="298" r="7"/>
+<circle class="hole" cx="510" cy="332" r="7"/>
+<circle class="hole" cx="510" cy="366" r="7"/>
+<circle class="hole" cx="510" cy="400" r="7"/>
+<circle class="hole" cx="510" cy="434" r="7"/>
+<circle class="hole" cx="476" cy="60" r="7"/>
+<circle class="hole" cx="476" cy="94" r="7"/>
+<circle class="hole" cx="476" cy="128" r="7"/>
+<circle class="hole" cx="476" cy="162" r="7"/>
+<circle class="hole" cx="476" cy="196" r="7"/>
+<circle class="hole" cx="476" cy="230" r="7"/>
+<circle class="hole" cx="476" cy="264" r="7"/>
+<circle class="hole" cx="476" cy="298" r="7"/>
+<circle class="hole" cx="476" cy="332" r="7"/>
+<circle class="hole" cx="476" cy="366" r="7"/>
+<circle class="hole" cx="476" cy="400" r="7"/>
+<circle class="hole" cx="476" cy="434" r="7"/>
+<circle class="hole" cx="442" cy="60" r="7"/>
+<circle class="hole" cx="442" cy="94" r="7"/>
+<circle class="hole" cx="442" cy="128" r="7"/>
+<circle class="hole" cx="442" cy="162" r="7"/>
+<circle class="hole" cx="442" cy="196" r="7"/>
+<circle class="hole" cx="442" cy="230" r="7"/>
+<circle class="hole" cx="442" cy="264" r="7"/>
+<circle class="hole" cx="442" cy="298" r="7"/>
+<circle class="hole" cx="442" cy="332" r="7"/>
+<circle class="hole" cx="442" cy="366" r="7"/>
+<circle class="hole" cx="442" cy="400" r="7"/>
+<circle class="hole" cx="442" cy="434" r="7"/>
+<circle class="hole" cx="408" cy="60" r="7"/>
+<circle class="hole" cx="408" cy="94" r="7"/>
+<circle class="hole" cx="408" cy="128" r="7"/>
+<circle class="hole" cx="408" cy="162" r="7"/>
+<circle class="hole" cx="408" cy="196" r="7"/>
+<circle class="hole" cx="408" cy="230" r="7"/>
+<circle class="hole" cx="408" cy="264" r="7"/>
+<circle class="hole" cx="408" cy="298" r="7"/>
+<circle class="hole" cx="408" cy="332" r="7"/>
+<circle class="hole" cx="408" cy="366" r="7"/>
+<circle class="hole" cx="408" cy="400" r="7"/>
+<circle class="hole" cx="408" cy="434" r="7"/>
+<circle class="hole" cx="374" cy="60" r="7"/>
+<circle class="hole" cx="374" cy="94" r="7"/>
+<circle class="hole" cx="374" cy="128" r="7"/>
+<circle class="hole" cx="374" cy="162" r="7"/>
+<circle class="hole" cx="374" cy="196" r="7"/>
+<circle class="hole" cx="374" cy="230" r="7"/>
+<circle class="hole" cx="374" cy="264" r="7"/>
+<circle class="hole" cx="374" cy="298" r="7"/>
+<circle class="hole" cx="374" cy="332" r="7"/>
+<circle class="hole" cx="374" cy="366" r="7"/>
+<circle class="hole" cx="374" cy="400" r="7"/>
+<circle class="hole" cx="374" cy="434" r="7"/>
+<circle class="hole" cx="340" cy="60" r="7"/>
+<circle class="hole" cx="340" cy="94" r="7"/>
+<circle class="hole" cx="340" cy="128" r="7"/>
+<circle class="hole" cx="340" cy="162" r="7"/>
+<circle class="hole" cx="340" cy="196" r="7"/>
+<circle class="hole" cx="340" cy="230" r="7"/>
+<circle class="hole" cx="340" cy="264" r="7"/>
+<circle class="hole" cx="340" cy="298" r="7"/>
+<circle class="hole" cx="340" cy="332" r="7"/>
+<circle class="hole" cx="340" cy="366" r="7"/>
+<circle class="hole" cx="340" cy="400" r="7"/>
+<circle class="hole" cx="340" cy="434" r="7"/>
+<circle class="hole" cx="306" cy="60" r="7"/>
+<circle class="hole" cx="306" cy="94" r="7"/>
+<circle class="hole" cx="306" cy="128" r="7"/>
+<circle class="hole" cx="306" cy="162" r="7"/>
+<circle class="hole" cx="306" cy="196" r="7"/>
+<circle class="hole" cx="306" cy="230" r="7"/>
+<circle class="hole" cx="306" cy="264" r="7"/>
+<circle class="hole" cx="306" cy="298" r="7"/>
+<circle class="hole" cx="306" cy="332" r="7"/>
+<circle class="hole" cx="306" cy="366" r="7"/>
+<circle class="hole" cx="306" cy="400" r="7"/>
+<circle class="hole" cx="306" cy="434" r="7"/>
+<circle class="hole" cx="272" cy="60" r="7"/>
+<circle class="hole" cx="272" cy="94" r="7"/>
+<circle class="hole" cx="272" cy="128" r="7"/>
+<circle class="hole" cx="272" cy="162" r="7"/>
+<circle class="hole" cx="272" cy="196" r="7"/>
+<circle class="hole" cx="272" cy="230" r="7"/>
+<circle class="hole" cx="272" cy="264" r="7"/>
+<circle class="hole" cx="272" cy="298" r="7"/>
+<circle class="hole" cx="272" cy="332" r="7"/>
+<circle class="hole" cx="272" cy="366" r="7"/>
+<circle class="hole" cx="272" cy="400" r="7"/>
+<circle class="hole" cx="272" cy="434" r="7"/>
+<circle class="hole" cx="238" cy="60" r="7"/>
+<circle class="hole" cx="238" cy="94" r="7"/>
+<circle class="hole" cx="238" cy="128" r="7"/>
+<circle class="hole" cx="238" cy="162" r="7"/>
+<circle class="hole" cx="238" cy="196" r="7"/>
+<circle class="hole" cx="238" cy="230" r="7"/>
+<circle class="hole" cx="238" cy="264" r="7"/>
+<circle class="hole" cx="238" cy="298" r="7"/>
+<circle class="hole" cx="238" cy="332" r="7"/>
+<circle class="hole" cx="238" cy="366" r="7"/>
+<circle class="hole" cx="238" cy="400" r="7"/>
+<circle class="hole" cx="238" cy="434" r="7"/>
+<circle class="hole" cx="204" cy="60" r="7"/>
+<circle class="hole" cx="204" cy="94" r="7"/>
+<circle class="hole" cx="204" cy="128" r="7"/>
+<circle class="hole" cx="204" cy="162" r="7"/>
+<circle class="hole" cx="204" cy="196" r="7"/>
+<circle class="hole" cx="204" cy="230" r="7"/>
+<circle class="hole" cx="204" cy="264" r="7"/>
+<circle class="hole" cx="204" cy="298" r="7"/>
+<circle class="hole" cx="204" cy="332" r="7"/>
+<circle class="hole" cx="204" cy="366" r="7"/>
+<circle class="hole" cx="204" cy="400" r="7"/>
+<circle class="hole" cx="204" cy="434" r="7"/>
+<circle class="hole" cx="170" cy="60" r="7"/>
+<circle class="hole" cx="170" cy="94" r="7"/>
+<circle class="hole" cx="170" cy="128" r="7"/>
+<circle class="hole" cx="170" cy="162" r="7"/>
+<circle class="hole" cx="170" cy="196" r="7"/>
+<circle class="hole" cx="170" cy="230" r="7"/>
+<circle class="hole" cx="170" cy="264" r="7"/>
+<circle class="hole" cx="170" cy="298" r="7"/>
+<circle class="hole" cx="170" cy="332" r="7"/>
+<circle class="hole" cx="170" cy="366" r="7"/>
+<circle class="hole" cx="170" cy="400" r="7"/>
+<circle class="hole" cx="170" cy="434" r="7"/>
+<circle class="hole" cx="136" cy="60" r="7"/>
+<circle class="hole" cx="136" cy="94" r="7"/>
+<circle class="hole" cx="136" cy="128" r="7"/>
+<circle class="hole" cx="136" cy="162" r="7"/>
+<circle class="hole" cx="136" cy="196" r="7"/>
+<circle class="hole" cx="136" cy="230" r="7"/>
+<circle class="hole" cx="136" cy="264" r="7"/>
+<circle class="hole" cx="136" cy="298" r="7"/>
+<circle class="hole" cx="136" cy="332" r="7"/>
+<circle class="hole" cx="136" cy="366" r="7"/>
+<circle class="hole" cx="136" cy="400" r="7"/>
+<circle class="hole" cx="136" cy="434" r="7"/>
+<circle class="hole" cx="102" cy="60" r="7"/>
+<circle class="hole" cx="102" cy="94" r="7"/>
+<circle class="hole" cx="102" cy="128" r="7"/>
+<circle class="hole" cx="102" cy="162" r="7"/>
+<circle class="hole" cx="102" cy="196" r="7"/>
+<circle class="hole" cx="102" cy="230" r="7"/>
+<circle class="hole" cx="102" cy="264" r="7"/>
+<circle class="hole" cx="102" cy="298" r="7"/>
+<circle class="hole" cx="102" cy="332" r="7"/>
+<circle class="hole" cx="102" cy="366" r="7"/>
+<circle class="hole" cx="102" cy="400" r="7"/>
+<circle class="hole" cx="102" cy="434" r="7"/>
+<g class="faint">
+<g><title>J1 ECP bus</title>
+<rect class="blk" x="868.7" y="60.0" width="79.9" height="272.0" rx="3"/>
+</g>
+<g><title>J2 to ESP32</title>
+<rect class="hdr" x="120.7" y="78.7" width="30.6" height="166.6" rx="2"/>
+</g>
+<g><title>D1 SA15A</title>
+<line class="lead" x1="816" y1="94" x2="816" y2="162"/>
+<circle class="tvs" cx="816" cy="94" r="24.1"/>
+<path class="band" d="M797 81h38"/>
+</g>
+<g><title>D2 SA15A</title>
+<line class="lead" x1="782" y1="230" x2="782" y2="162"/>
+<circle class="tvs" cx="782" cy="230" r="24.1"/>
+<path class="band" d="M763 243h38"/>
+</g>
+<g><title>D3 SA15A</title>
+<line class="lead" x1="816" y1="298" x2="850" y2="162"/>
+<circle class="tvs" cx="816" cy="298" r="24.1"/>
+<path class="band" d="M797 311h38"/>
+</g>
+<g><title>R4 220k</title>
+<line class="lead" x1="782" y1="94" x2="646" y2="94"/>
+<rect class="rbody" x="671.5" y="78.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R6 68k</title>
+<line class="lead" x1="612" y1="94" x2="612" y2="162"/>
+<circle class="rbody" cx="612" cy="94" r="16.0"/>
+</g>
+<g><title>Q4 2N3904</title>
+<path class="to92" d="M562.7 46.4Q610.3 46.4 610.3 94.0T562.7 141.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M562.7 46.4V141.6"/>
+</g>
+<g><title>R8 10k</title>
+<line class="lead" x1="544" y1="60" x2="408" y2="60"/>
+<rect class="rbody" x="433.5" y="44.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>Q1 2N3906</title>
+<path class="to92" d="M593.3 216.39999999999998Q545.7 216.39999999999998 545.7 264.0T593.3 311.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M593.3 216.39999999999998V311.6"/>
+</g>
+<g><title>R12 330R 1W</title>
+<line class="lead" x1="782" y1="298" x2="612" y2="298"/>
+<rect class="r1w" x="636.8" y="275.9" width="120.4" height="44.2" rx="5"/>
+</g>
+<g><title>R10 22k</title>
+<line class="lead" x1="544" y1="264" x2="544" y2="230"/>
+<circle class="rbody" cx="544" cy="264" r="16.0"/>
+</g>
+<g><title>R1 10k</title>
+<line class="lead" x1="510" y1="264" x2="374" y2="264"/>
+<rect class="rbody" x="399.5" y="248.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R11 47k</title>
+<line class="lead" x1="374" y1="230" x2="374" y2="196"/>
+<circle class="rbody" cx="374" cy="230" r="16.0"/>
+</g>
+<g><title>Q3 2N3904</title>
+<path class="to92" d="M355.29999999999995 182.4Q307.70000000000005 182.4 307.70000000000005 230.0T355.29999999999995 277.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M355.29999999999995 182.4V277.6"/>
+</g>
+<g><title>R3 10k</title>
+<line class="lead" x1="306" y1="230" x2="306" y2="196"/>
+<circle class="rbody" cx="306" cy="230" r="16.0"/>
+</g>
+<g><title>R13 10k</title>
+<line class="lead" x1="272" y1="196" x2="272" y2="162"/>
+<circle class="rbody" cx="272" cy="196" r="16.0"/>
+</g>
+<g><title>R5 100k</title>
+<line class="lead" x1="782" y1="366" x2="646" y2="366"/>
+<rect class="rbody" x="671.5" y="350.0" width="85.0" height="32.0" rx="5"/>
+</g>
+<g><title>R7 100k</title>
+<line class="lead" x1="612" y1="366" x2="612" y2="434"/>
+<circle class="rbody" cx="612" cy="366" r="16.0"/>
+</g>
+<g><title>Q2 2N3904</title>
+<path class="to92" d="M562.7 318.4Q610.3 318.4 610.3 366.0T562.7 413.6z"/>
+<path class="lead" style="stroke:#10131a;stroke-width:3.5" d="M562.7 318.4V413.6"/>
+</g>
+<g><title>R9 10k</title>
+<line class="lead" x1="204" y1="94" x2="204" y2="230"/>
+<rect class="rbody" x="188.0" y="119.5" width="32.0" height="85.0" rx="5"/>
+</g>
+</g>
+<polyline class="wire" data-net="YEL" style="stroke:#c99400" points="884,94 782,94"><title>YEL</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="884,162 102,162 102,434 612,434"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="578,128 578,162"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="340,162 340,196"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="374,162 374,196"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="578,400 578,434"><title>GND</title></polyline>
+<polyline class="wire" data-net="RED" style="stroke:#c1121f" points="884,230 544,230"><title>RED</title></polyline>
+<polyline class="wire" data-net="GRN" style="stroke:#178a35" points="884,298 782,298"><title>GRN</title></polyline>
+<polyline class="wire" data-net="GRN" style="stroke:#178a35" points="816,298 816,366 782,366"><title>GRN</title></polyline>
+<polyline class="wire" data-net="Q4B" style="stroke:#777" points="646,94 578,94"><title>Q4B</title></polyline>
+<polyline class="wire" data-net="RX" style="stroke:#0b6fc2" points="578,60 544,60 544,128 136,128"><title>RX</title></polyline>
+<polyline class="wire" data-net="V33" style="stroke:#d06a00" points="408,60 204,60 204,94 136,94"><title>V33</title></polyline>
+<polyline class="wire" data-net="Q1B" style="stroke:#777" points="578,264 510,264"><title>Q1B</title></polyline>
+<polyline class="wire" data-net="Q1C" style="stroke:#777" points="612,298 578,298"><title>Q1C</title></polyline>
+<polyline class="wire" data-net="Q3C" style="stroke:#777" points="374,264 340,264"><title>Q3C</title></polyline>
+<polyline class="wire" data-net="Q3B" style="stroke:#777" points="374,230 306,230"><title>Q3B</title></polyline>
+<polyline class="wire" data-net="TX" style="stroke:#7a3fb0" points="306,196 136,196"><title>TX</title></polyline>
+<polyline class="wire" data-net="Q2B" style="stroke:#777" points="646,366 578,366"><title>Q2B</title></polyline>
+<polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="578,332 204,332 204,230 136,230"><title>MON</title></polyline>
+<circle class="pad" data-net="YEL" cx="884" cy="94" r="4.2"><title>J1.YEL · YEL</title></circle>
+<text class="pw" x="921" y="98" text-anchor="middle">YEL</text>
+<circle class="pad" data-net="GND" cx="884" cy="162" r="4.2"><title>J1.BLK · GND</title></circle>
+<text class="pw" x="921" y="166" text-anchor="middle">BLK</text>
+<circle class="pad" data-net="RED" cx="884" cy="230" r="4.2"><title>J1.RED · RED</title></circle>
+<text class="pw" x="921" y="234" text-anchor="middle">RED</text>
+<circle class="pad" data-net="GRN" cx="884" cy="298" r="4.2"><title>J1.GRN · GRN</title></circle>
+<text class="pw" x="921" y="302" text-anchor="middle">GRN</text>
+<circle class="pad" data-net="V33" cx="136" cy="94" r="4.2"><title>J2.3V3 · V33</title></circle>
+<text class="pl" x="80" y="98" text-anchor="end">3V3</text>
+<circle class="pad" data-net="RX" cx="136" cy="128" r="4.2"><title>J2.RX · RX</title></circle>
+<text class="pl" x="80" y="132" text-anchor="end">RX</text>
+<circle class="pad" data-net="GND" cx="136" cy="162" r="4.2"><title>J2.GND · GND</title></circle>
+<text class="pl" x="80" y="166" text-anchor="end">GND</text>
+<circle class="pad" data-net="TX" cx="136" cy="196" r="4.2"><title>J2.TX · TX</title></circle>
+<text class="pl" x="80" y="200" text-anchor="end">TX</text>
+<circle class="pad" data-net="MON" cx="136" cy="230" r="4.2"><title>J2.MON · MON</title></circle>
+<text class="pl" x="80" y="234" text-anchor="end">MON</text>
+<circle class="pad" data-net="YEL" cx="816" cy="94" r="4.2"><title>D1.K · YEL</title></circle>
+<circle class="pad" data-net="GND" cx="816" cy="162" r="4.2"><title>D1.A · GND</title></circle>
+<text class="pm" x="826" y="119" text-anchor="middle">D1</text>
+<circle class="pad" data-net="RED" cx="782" cy="230" r="4.2"><title>D2.K · RED</title></circle>
+<circle class="pad" data-net="GND" cx="782" cy="162" r="4.2"><title>D2.A · GND</title></circle>
+<text class="pm" x="792" y="187" text-anchor="middle">D2</text>
+<circle class="pad" data-net="GRN" cx="816" cy="298" r="4.2"><title>D3.K · GRN</title></circle>
+<circle class="pad" data-net="GND" cx="850" cy="162" r="4.2"><title>D3.A · GND</title></circle>
+<text class="pm" x="833" y="221" text-anchor="middle">D3</text>
+<circle class="pad" data-net="YEL" cx="782" cy="94" r="4.2"><title>R4.1 · YEL</title></circle>
+<circle class="pad" data-net="Q4B" cx="646" cy="94" r="4.2"><title>R4.2 · Q4B</title></circle>
+<text class="pm" x="714" y="85" text-anchor="middle">R4</text>
+<circle class="pad" data-net="Q4B" cx="612" cy="94" r="4.2"><title>R6.1 · Q4B</title></circle>
+<circle class="pad" data-net="GND" cx="612" cy="162" r="4.2"><title>R6.2 · GND</title></circle>
+<text class="pm" x="622" y="119" text-anchor="middle">R6</text>
+<circle class="pad" data-net="RX" cx="578" cy="60" r="4.2"><title>Q4.C · RX</title></circle>
+<circle class="pad" data-net="Q4B" cx="578" cy="94" r="4.2"><title>Q4.B · Q4B</title></circle>
+<circle class="pad" data-net="GND" cx="578" cy="128" r="4.2"><title>Q4.E · GND</title></circle>
+<text class="pm" x="588" y="85" text-anchor="middle">Q4</text>
+<circle class="pad" data-net="RX" cx="544" cy="60" r="4.2"><title>R8.1 · RX</title></circle>
+<circle class="pad" data-net="V33" cx="408" cy="60" r="4.2"><title>R8.2 · V33</title></circle>
+<text class="pm" x="476" y="51" text-anchor="middle">R8</text>
+<circle class="pad" data-net="RED" cx="578" cy="230" r="4.2"><title>Q1.E · RED</title></circle>
+<circle class="pad" data-net="Q1B" cx="578" cy="264" r="4.2"><title>Q1.B · Q1B</title></circle>
+<circle class="pad" data-net="Q1C" cx="578" cy="298" r="4.2"><title>Q1.C · Q1C</title></circle>
+<text class="pm" x="588" y="255" text-anchor="middle">Q1</text>
+<circle class="pad" data-net="GRN" cx="782" cy="298" r="4.2"><title>R12.1 · GRN</title></circle>
+<circle class="pad" data-net="Q1C" cx="612" cy="298" r="4.2"><title>R12.2 · Q1C</title></circle>
+<text class="pm" x="697" y="289" text-anchor="middle">R12</text>
+<circle class="pad" data-net="Q1B" cx="544" cy="264" r="4.2"><title>R10.1 · Q1B</title></circle>
+<circle class="pad" data-net="RED" cx="544" cy="230" r="4.2"><title>R10.2 · RED</title></circle>
+<text class="pm" x="554" y="238" text-anchor="middle">R10</text>
+<circle class="pad" data-net="Q1B" cx="510" cy="264" r="4.2"><title>R1.1 · Q1B</title></circle>
+<circle class="pad" data-net="Q3C" cx="374" cy="264" r="4.2"><title>R1.2 · Q3C</title></circle>
+<text class="pm" x="442" y="255" text-anchor="middle">R1</text>
+<circle class="pad" data-net="Q3B" cx="374" cy="230" r="4.2"><title>R11.1 · Q3B</title></circle>
+<circle class="pad" data-net="GND" cx="374" cy="196" r="4.2"><title>R11.2 · GND</title></circle>
+<text class="pm" x="384" y="204" text-anchor="middle">R11</text>
+<circle class="pad" data-net="GND" cx="340" cy="196" r="4.2"><title>Q3.E · GND</title></circle>
+<circle class="pad" data-net="Q3B" cx="340" cy="230" r="4.2"><title>Q3.B · Q3B</title></circle>
+<circle class="pad" data-net="Q3C" cx="340" cy="264" r="4.2"><title>Q3.C · Q3C</title></circle>
+<text class="pm" x="350" y="221" text-anchor="middle">Q3</text>
+<circle class="pad" data-net="Q3B" cx="306" cy="230" r="4.2"><title>R3.1 · Q3B</title></circle>
+<circle class="pad" data-net="TX" cx="306" cy="196" r="4.2"><title>R3.2 · TX</title></circle>
+<text class="pm" x="316" y="204" text-anchor="middle">R3</text>
+<circle class="pad" data-net="TX" cx="272" cy="196" r="4.2"><title>R13.1 · TX</title></circle>
+<circle class="pad" data-net="GND" cx="272" cy="162" r="4.2"><title>R13.2 · GND</title></circle>
+<text class="pm" x="282" y="170" text-anchor="middle">R13</text>
+<circle class="pad" data-net="GRN" cx="782" cy="366" r="4.2"><title>R5.1 · GRN</title></circle>
+<circle class="pad" data-net="Q2B" cx="646" cy="366" r="4.2"><title>R5.2 · Q2B</title></circle>
+<text class="pm" x="714" y="357" text-anchor="middle">R5</text>
+<circle class="pad" data-net="Q2B" cx="612" cy="366" r="4.2"><title>R7.1 · Q2B</title></circle>
+<circle class="pad" data-net="GND" cx="612" cy="434" r="4.2"><title>R7.2 · GND</title></circle>
+<text class="pm" x="622" y="391" text-anchor="middle">R7</text>
+<circle class="pad" data-net="MON" cx="578" cy="332" r="4.2"><title>Q2.C · MON</title></circle>
+<circle class="pad" data-net="Q2B" cx="578" cy="366" r="4.2"><title>Q2.B · Q2B</title></circle>
+<circle class="pad" data-net="GND" cx="578" cy="400" r="4.2"><title>Q2.E · GND</title></circle>
+<text class="pm" x="588" y="357" text-anchor="middle">Q2</text>
+<circle class="pad" data-net="V33" cx="204" cy="94" r="4.2"><title>R9.1 · V33</title></circle>
+<circle class="pad" data-net="MON" cx="204" cy="230" r="4.2"><title>R9.2 · MON</title></circle>
+<text class="pm" x="214" y="153" text-anchor="middle">R9</text>
+<text class="pl" x="911" y="45" text-anchor="middle">J1</text>
+<text class="pl" x="136" y="34" text-anchor="middle">J2 to ESP32</text>
+</svg>
+</div>
+<figcaption>Underside, mirrored left to right to match the board turned over: J1 is now on the right.</figcaption></figure>
+<div class="chips"><button class="chip" data-net="YEL"><span style="background:#c99400"></span>YEL</button><button class="chip" data-net="RED"><span style="background:#c1121f"></span>RED</button><button class="chip" data-net="GRN"><span style="background:#178a35"></span>GRN</button><button class="chip" data-net="GND"><span style="background:#222222"></span>GND</button><button class="chip" data-net="V33"><span style="background:#d06a00"></span>V33</button><button class="chip" data-net="RX"><span style="background:#0b6fc2"></span>RX</button><button class="chip" data-net="MON"><span style="background:#0f9aa8"></span>MON</button><button class="chip" data-net="TX"><span style="background:#7a3fb0"></span>TX</button><button class="chip" data-net="Q4B"><span style="background:#777"></span>Q4B</button><button class="chip" data-net="Q2B"><span style="background:#777"></span>Q2B</button><button class="chip" data-net="Q3B"><span style="background:#777"></span>Q3B</button><button class="chip" data-net="Q3C"><span style="background:#777"></span>Q3C</button><button class="chip" data-net="Q1B"><span style="background:#777"></span>Q1B</button><button class="chip" data-net="Q1C"><span style="background:#777"></span>Q1C</button></div>
+
+<h2 id="parts">Parts</h2>
+<p>The same list is in <code>bom.csv</code>.</p>
+<div class="scroll"><table><thead><tr><th>Ref</th><th>Part</th><th>Description</th><th>Qty</th><th>Notes</th></tr></thead>
+<tbody><tr><td>Q2, Q3, Q4</td><td>2N3904BU<br><span class=mute>onsemi</span><br><span class=mute>Mouser 512-2N3904BU</span></td><td>NPN transistor 40 V 200 mA, TO-92</td><td>3</td><td>Spread the outer leads to 0.1 in. Q2 is only for the monitor.</td></tr>
+<tr><td>Q1</td><td>2N3906BU<br><span class=mute>onsemi</span><br><span class=mute>Mouser 512-2N3906BU</span></td><td>PNP transistor 40 V 200 mA, TO-92</td><td>1</td><td></td></tr>
+<tr><td>D1, D2, D3</td><td>SA15A<br><span class=mute>Littelfuse</span></td><td>TVS diode, unidirectional, 15 V standoff, 24.4 V clamp, 500 W, DO-15 axial</td><td>3</td><td>SA15A, not SA15CA (bidirectional). SMBJ15A is the surface-mount equivalent.</td></tr>
+<tr><td>R4</td><td>MFR-25FBF52-220K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-220K</span></td><td>Resistor 220k 1% 1/4 W</td><td>1</td><td></td></tr>
+<tr><td>R6</td><td>MFR-25FBF52-68K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-68K</span></td><td>Resistor 68k 1% 1/4 W</td><td>1</td><td></td></tr>
+<tr><td>R5, R7</td><td>MFR-25FBF52-100K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-100K</span></td><td>Resistor 100k 1% 1/4 W</td><td>2</td><td>Only for the monitor.</td></tr>
+<tr><td>R1, R3, R8, R9, R13</td><td>MFR-25FBF52-10K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-10K</span></td><td>Resistor 10k 1% 1/4 W</td><td>5</td><td>R9 is only for the monitor.</td></tr>
+<tr><td>R10</td><td>MFR-25FBF52-22K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-22K</span></td><td>Resistor 22k 1% 1/4 W</td><td>1</td><td></td></tr>
+<tr><td>R11</td><td>MFR-25FBF52-47K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-47K</span></td><td>Resistor 47k 1% 1/4 W</td><td>1</td><td></td></tr>
+<tr><td>R12</td><td>MFR1WSJT-52-330R<br><span class=mute>Yageo</span></td><td>Resistor 330 ohm 5% 1 W, axial (3.3 x 9 mm body)</td><td>1</td><td>Must be 1 W. Any with a body of 10 mm or less fits.</td></tr>
+<tr><td>J1</td><td>1729144<br><span class=mute>Phoenix Contact</span></td><td>Terminal block, 4-pos, 5.08 mm pitch</td><td>1</td><td></td></tr>
+<tr><td>J2</td><td>61300511121<br><span class=mute>Wurth Elektronik</span></td><td>Header, 1x5, 2.54 mm, straight</td><td>1</td><td>Any 1x5 2.54 mm male header works.</td></tr>
+<tr><td>Board</td><td></td><td>Perf board, 2.54 mm pitch, individual pads, at least 24 x 12 holes</td><td>1</td><td>Pad-per-hole only: stripboard would short the layout.</td></tr></tbody></table></div>
+
+<h2 id="build">Build order</h2>
+<ol class="steps"><li><input type=checkbox data-k="b0" aria-label="done"><div><b>Cut the board.</b> Cut a pad-per-hole board to 24 × 12 holes (about 61 × 31 mm). Don&#x27;t use stripboard: its strips would short the layout.</div></li><li><input type=checkbox data-k="b1" aria-label="done"><div><b>Bare wires.</b> Solder the runs on the underside from the wiring list below, using the underside view. Adjacent runs are 0.1 in apart, so check each one for bridges as you go.</div></li><li><input type=checkbox data-k="b2" aria-label="done"><div><b>Horizontal resistors.</b> R1, R4, R5, R8 and R9 lie flat. R12 (1 W) also lies flat, about 2 mm off the board so it can cool.</div></li><li><input type=checkbox data-k="b3" aria-label="done"><div><b>Upright resistors.</b> R3, R6, R7, R10, R11 and R13 stand with the body over the circled pad.</div></li><li><input type=checkbox data-k="b4" aria-label="done"><div><b>Transistors.</b> The thick black bar marks the flat face. Facing it with the legs down, a 2N3904 or 2N3906 reads E-B-C from left to right: check your parts&#x27; datasheets. Q1 is the 2N3906. Q1 and Q3 face the opposite way to Q2 and Q4.</div></li><li><input type=checkbox data-k="b5" aria-label="done"><div><b>TVS diodes.</b> D1, D2 and D3 stand on the banded (cathode) end, on the Yellow, Red or Green pad. The long lead goes to the Black run in row 3. Sleeve D3&#x27;s lead, which passes over other parts&#x27; pads.</div></li><li><input type=checkbox data-k="b6" aria-label="done"><div><b>Connectors.</b> J1 with its wire entries facing off the left edge, then J2.</div></li></ol>
+
+<h2 id="wiring">Wiring list</h2>
+<p>19 bare runs, grouped by net. Coordinates are column,row on the component side, and the route lists the corners. Tap a
+row to highlight that net on the board. <span id="wcount" class="mute"></span> <button id="reset">Clear all ticks</button></p>
+<div class="scroll"><table id="wires"><thead><tr><th></th><th>Net</th><th>From</th><th>To</th><th>Route</th></tr></thead>
+<tbody><tr data-net="YEL"><td><input type=checkbox data-k="w0" aria-label="done"></td><td>YEL</td><td>J1.YEL</td><td>R4.1</td><td><code>0,1 → 3,1</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w1" aria-label="done"></td><td>GND</td><td>J1.BLK</td><td>R7.2</td><td><code>0,3 → 23,3 → 23,11 → 8,11</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w2" aria-label="done"></td><td>GND</td><td>Q4.E</td><td>GND run at 9,3</td><td><code>9,2 → 9,3</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w3" aria-label="done"></td><td>GND</td><td>GND run at 16,3</td><td>Q3.E</td><td><code>16,3 → 16,4</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w4" aria-label="done"></td><td>GND</td><td>GND run at 15,3</td><td>R11.2</td><td><code>15,3 → 15,4</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w5" aria-label="done"></td><td>GND</td><td>Q2.E</td><td>GND run at 9,11</td><td><code>9,10 → 9,11</code></td></tr>
+<tr data-net="RED"><td><input type=checkbox data-k="w6" aria-label="done"></td><td>RED</td><td>J1.RED</td><td>R10.2</td><td><code>0,5 → 10,5</code></td></tr>
+<tr data-net="GRN"><td><input type=checkbox data-k="w7" aria-label="done"></td><td>GRN</td><td>J1.GRN</td><td>R12.1</td><td><code>0,7 → 3,7</code></td></tr>
+<tr data-net="GRN"><td><input type=checkbox data-k="w8" aria-label="done"></td><td>GRN</td><td>D3.K</td><td>R5.1</td><td><code>2,7 → 2,9 → 3,9</code></td></tr>
+<tr data-net="Q4B"><td><input type=checkbox data-k="w9" aria-label="done"></td><td>Q4B</td><td>R4.2</td><td>Q4.B</td><td><code>7,1 → 9,1</code></td></tr>
+<tr data-net="RX"><td><input type=checkbox data-k="w10" aria-label="done"></td><td>RX</td><td>Q4.C</td><td>J2.RX</td><td><code>9,0 → 10,0 → 10,2 → 22,2</code></td></tr>
+<tr data-net="V33"><td><input type=checkbox data-k="w11" aria-label="done"></td><td>V33</td><td>R8.2</td><td>J2.3V3</td><td><code>14,0 → 20,0 → 20,1 → 22,1</code></td></tr>
+<tr data-net="Q1B"><td><input type=checkbox data-k="w12" aria-label="done"></td><td>Q1B</td><td>Q1.B</td><td>R1.1</td><td><code>9,6 → 11,6</code></td></tr>
+<tr data-net="Q1C"><td><input type=checkbox data-k="w13" aria-label="done"></td><td>Q1C</td><td>R12.2</td><td>Q1.C</td><td><code>8,7 → 9,7</code></td></tr>
+<tr data-net="Q3C"><td><input type=checkbox data-k="w14" aria-label="done"></td><td>Q3C</td><td>R1.2</td><td>Q3.C</td><td><code>15,6 → 16,6</code></td></tr>
+<tr data-net="Q3B"><td><input type=checkbox data-k="w15" aria-label="done"></td><td>Q3B</td><td>R11.1</td><td>R3.1</td><td><code>15,5 → 17,5</code></td></tr>
+<tr data-net="TX"><td><input type=checkbox data-k="w16" aria-label="done"></td><td>TX</td><td>R3.2</td><td>J2.TX</td><td><code>17,4 → 22,4</code></td></tr>
+<tr data-net="Q2B"><td><input type=checkbox data-k="w17" aria-label="done"></td><td>Q2B</td><td>R5.2</td><td>Q2.B</td><td><code>7,9 → 9,9</code></td></tr>
+<tr data-net="MON"><td><input type=checkbox data-k="w18" aria-label="done"></td><td>MON</td><td>Q2.C</td><td>J2.MON</td><td><code>9,8 → 20,8 → 20,5 → 22,5</code></td></tr></tbody></table></div>
+
+<h2 id="pins">Connections</h2>
+<div class="scroll"><table><thead><tr><th>Terminal</th><th>Goes to</th></tr></thead><tbody>
+<tr><td>J1 YEL</td><td>Panel Yellow (data from the panel)</td></tr>
+<tr><td>J1 BLK</td><td>Panel Black (ground)</td></tr>
+<tr><td>J1 RED</td><td>Panel Red (+12 V)</td></tr>
+<tr><td>J1 GRN</td><td>Panel Green (data to the panel)</td></tr>
+<tr><td>J2 3V3</td><td>The ESP32 board's 3.3 V <b>output</b></td></tr>
+<tr><td>J2 RX</td><td><code>rx_pin</code></td></tr>
+<tr><td>J2 GND</td><td>Ground</td></tr>
+<tr><td>J2 TX</td><td><code>tx_pin</code></td></tr>
+<tr><td>J2 MON</td><td><code>monitor_pin</code></td></tr>
+
+</tbody></table></div>
+<ul>
+<li><b>Red only powers the Green driver.</b> The ESP32 needs its own supply, such as USB. To run it from Red, build the
+<a href="../simple_powered/simple_powered_board.html">bus-powered board</a> instead.</li>
+<li>Don't use GPIOs that are strapping pins on your ESP32 variant: the pull-ups on RX and MON and the pull-down on TX would
+affect how it boots.</li>
+</ul>
+
+<h2 id="bringup">Bring-up</h2>
+<ol class="steps"><li><input type=checkbox data-k="t0" aria-label="done"><div><b>No shorts.</b> With nothing connected, neither RED nor 3V3 should read as a short to GND.</div></li><li><input type=checkbox data-k="t1" aria-label="done"><div><b>Logic side.</b> With nothing on J1, connect only 3V3 and GND on J2. RX and MON should read about 3.3 V, and TX 0 V.</div></li><li><input type=checkbox data-k="t2" aria-label="done"><div><b>Red and Black only.</b> Check their polarity with a meter, then connect them. Green should stay at 0 V.</div></li><li><input type=checkbox data-k="t3" aria-label="done"><div><b>Transmit and monitor.</b> With the panel&#x27;s Green not connected, touch TX to 3V3. Green should rise to nearly 12 V, and MON should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t4" aria-label="done"><div><b>Receive.</b> With the panel&#x27;s Yellow not connected, touch J1 YEL to RED. RX should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t5" aria-label="done"><div><b>On the bus.</b> Power off, connect everything, and check that keypad messages appear in the log.</div></li><li><input type=checkbox data-k="t6" aria-label="done"><div><b>Restart.</b> Restart the ESP32 while it is on the bus, and check that the panel&#x27;s other keypads are undisturbed.</div></li></ol>
+
+<h2 id="firmware">Firmware</h2>
+<pre><code>vista_alarm_panel:
+  invert_rx: false       # Q4 already inverts Yellow
+  invert_monitor: false  # Q2 already inverts Green</code></pre>
+<p>Both default to <code>true</code>, which won't work with this board.</p>
+</main>
+<script>
+const NET={"YEL": {"info": "Yellow: data from the panel, 0 / 12 V.", "pins": ["D1.K", "J1.YEL", "R4.1"]}, "RED": {"info": "Red: panel +12 V (11 to 14.5 V). Feeds Q1's emitter and R10.", "pins": ["D2.K", "J1.RED", "Q1.E", "R10.2"]}, "GRN": {"info": "Green: data to the panel. Q1 drives it through R12; Q2 watches it through R5.", "pins": ["D3.K", "J1.GRN", "R12.1", "R5.1"]}, "GND": {"info": "Black: panel ground, shared with the ESP32.", "pins": ["D1.A", "D2.A", "D3.A", "J1.BLK", "J2.GND", "Q2.E", "Q3.E", "Q4.E", "R11.2", "R13.2", "R6.2", "R7.2"]}, "V33": {"info": "3.3 V from the ESP32: the pull-ups R8 and R9.", "pins": ["J2.3V3", "R8.2", "R9.1"]}, "RX": {"info": "Yellow, inverted, 0 / 3.3 V: Q4's collector to rx_pin.", "pins": ["J2.RX", "Q4.C", "R8.1"]}, "MON": {"info": "Green, inverted, 0 / 3.3 V: Q2's collector to monitor_pin.", "pins": ["J2.MON", "Q2.C", "R9.2"]}, "TX": {"info": "tx_pin into R3. R13 holds it low while the ESP32 boots.", "pins": ["J2.TX", "R13.1", "R3.2"]}, "Q4B": {"info": "Q4 base (Yellow divider R4 / R6).", "pins": ["Q4.B", "R4.2", "R6.1"]}, "Q2B": {"info": "Q2 base (Green divider R5 / R7).", "pins": ["Q2.B", "R5.2", "R7.1"]}, "Q3B": {"info": "Q3 base (R3 / R11).", "pins": ["Q3.B", "R11.1", "R3.1"]}, "Q3C": {"info": "Q3 collector: pulls Q1's base down through R1.", "pins": ["Q3.C", "R1.2"]}, "Q1B": {"info": "Q1 base (R1 / R10).", "pins": ["Q1.B", "R1.1", "R10.1"]}, "Q1C": {"info": "Q1 collector, into R12.", "pins": ["Q1.C", "R12.2"]}},KEY='ecp-simple-board',$=s=>[...document.querySelectorAll(s)],id=s=>document.getElementById(s);
+let locked=null;
+function show(n){
+  for(const b of $('svg.board')){b.classList.toggle('hlon',!!n);
+    for(const e of b.querySelectorAll('[data-net]'))e.classList.toggle('on',e.dataset.net===n)}
+  for(const c of $('.chip'))c.classList.toggle('on',c.dataset.net===n);
+  for(const r of $('#wires tr[data-net]'))r.classList.toggle('hl',r.dataset.net===n);
+  id('netinfo').innerHTML=n?'<b>'+n+'</b> '+NET[n].info+'<br><span class=mute>Pins: '+NET[n].pins.join(', ')+'</span>':
+    'Hover over or tap a wire, pad or net name to highlight that net on both views. Tap again to clear.'}
+function lock(n){locked=locked===n?null:n;show(locked)}
+for(const b of $('svg.board')){
+  b.addEventListener('mouseover',e=>{const t=e.target.closest('[data-net]');if(!locked)show(t?t.dataset.net:null)});
+  b.addEventListener('mouseleave',()=>{if(!locked)show(null)});
+  b.addEventListener('click',e=>{const t=e.target.closest('[data-net]');lock(t?t.dataset.net:null)})}
+for(const c of $('.chip'))c.addEventListener('click',()=>lock(c.dataset.net));
+for(const r of $('#wires tr[data-net]'))r.addEventListener('click',e=>{if(e.target.tagName!=='INPUT')lock(r.dataset.net)});
+for(const b of $('[data-view]'))b.addEventListener('click',()=>{
+  for(const o of $('[data-view]'))o.setAttribute('aria-pressed',o===b);
+  id('v-comp').hidden=b.dataset.view!=='comp';id('v-under').hidden=b.dataset.view!=='under'});
+let st={};try{st=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+function count(){const a=$('#wires input');id('wcount').textContent=a.filter(c=>c.checked).length+' of '+a.length+' done'}
+for(const c of $('input[data-k]')){c.checked=!!st[c.dataset.k];
+  c.addEventListener('change',()=>{st[c.dataset.k]=c.checked;save();count()})}
+id('reset').addEventListener('click',()=>{if(confirm('Clear every tick on this page?')){st={};save();
+  for(const c of $('input[data-k]'))c.checked=false;count()}});
+show(null);count();
+</script>
+</body></html>

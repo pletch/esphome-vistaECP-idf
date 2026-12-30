@@ -1,0 +1,38 @@
+Ref,Qty,Manufacturer,Manufacturer Part Number,Mouser Part Number,Description,Notes
+U3,1,Texas Instruments,ISO7731FDW,595-ISO7731FDW,"Digital isolator, 3-ch (2 fwd / 1 rev), fail-safe LOW, SOIC-16 wide",Must be the F (fail-safe low) version. ISO7731FDWR (cut tape) is the same part.
+U3 adapter,1,Chip Quik,DIP300-SOIC-16W,,"Adapter, SOIC-16 wide (300 mil body) to DIP-16 with 0.3 in row spacing, 0.400 x 0.800 in board",Pin rows 7.6 mm apart: cut a slot between them if you can. Stocked at Digi-Key.
+U3 adapter pins (2x8),1,Wurth Elektronik,61304011121,,"Header, 1x40, 2.54 mm, straight, break-away",Break off 2x8 for the U3 adapter.
+J1,1,Phoenix Contact,1729144,,"Terminal block, 4-pos, 5.08 mm pitch, MKDS 1,5/4-5,08",ECP bus connection.
+U1,1,STMicroelectronics,L78L05ACZ,,"Regulator, 5 V 100 mA, TO-92",TO-92 pinout 1=OUT 2=GND 3=IN; confirm against the datasheet before fitting.
+"Q2, Q3, Q4",3,onsemi,2N3904BU,512-2N3904BU,"NPN transistor 40 V 200 mA, TO-92","Bulk, straight leads: spread outer leads to 0.1 in. 2N3904TA (ammo pack, often kinked leads) is the same transistor."
+Q1,1,onsemi,2N3906BU,,"PNP transistor 40 V 200 mA, TO-92",Same packaging notes as 2N3904BU.
+"D1, D2, D3, D6",4,Littelfuse,SA15A,,"TVS diode, unidirectional, 15 V standoff, 24.4 V clamp, 500 W, DO-15 axial",Through-hole replacement for SMBJ15A. Mount upright; band (cathode) toward the signal / +12 V.
+D4,1,onsemi,1N4148,,"Small-signal diode 100 V 200 mA, DO-35",Reverse-polarity protection for U1. Any 1N4148 is fine.
+R4,1,Yageo,MFR-25FBF52-220K,603-MFR-25FBF52-220K,"Resistor 220k 1% 1/4 W metal film, axial",
+R6,1,Yageo,MFR-25FBF52-68K,603-MFR-25FBF52-68K,"Resistor 68k 1% 1/4 W metal film, axial",
+"R5, R7",2,Yageo,MFR-25FBF52-100K,603-MFR-25FBF52-100K,"Resistor 100k 1% 1/4 W metal film, axial",
+"R1, R3, R8, R9, R13",5,Yageo,MFR-25FBF52-10K,603-MFR-25FBF52-10K,"Resistor 10k 1% 1/4 W metal film, axial",
+R10,1,Yageo,MFR-25FBF52-22K,603-MFR-25FBF52-22K,"Resistor 22k 1% 1/4 W metal film, axial",
+R11,1,Yageo,MFR-25FBF52-47K,603-MFR-25FBF52-47K,"Resistor 47k 1% 1/4 W metal film, axial",
+R12,1,Yageo,MFR1WSJT-52-330R,,"Resistor 330 ohm 5% 1 W metal film, axial (3.3 x 9 mm body)",9 mm body fits the 0.5 in spacing in the layout. Any 1 W 330 ohm axial with a body of 10 mm or less is fine.
+"C2, C3, C4, C6",4,KEMET,C320C104K5R5TA,,"Capacitor 0.1 uF 50 V X7R ceramic, radial, 2.54 mm leads","C6 sits beside the J8 CC1101 socket, partly under the module: keep it under about 9 mm tall."
+C1,1,KEMET,C320C334K5R5TA,,"Capacitor 0.33 uF 50 V X7R ceramic, radial, 2.54 mm leads",Layout spans 0.2 in: bend leads slightly. C333C334K5R5TA has 5.08 mm leads if you prefer a drop-in fit.
+J4,1,Sullins,PPTC151LFBN-RC,,"Female header 1x15, 2.54 mm, 8.5 mm tall",Socket for the T-ETH-Lite S3 left row. Stocked at DigiKey; any 1x15 2.54 mm female header of similar height works.
+J5,1,Sullins,PPTC161LFBN-RC,,"Female header 1x16, 2.54 mm, 8.5 mm tall",Socket for the T-ETH-Lite S3 right row.
+J8,1,Samtec,SSW-104-01-G-D,,"Female socket 2x4, 2.54 mm, straight through-hole, 8.5 mm tall",Socket for the CC1101 module. Any 2x4 2.54 mm female socket works.
+"C5, C7, C8, C9",4,Samsung Electro-Mechanics,CL31B475KBHNNNE,,"Capacitor 4.7 uF 50 V X7R ceramic, 1206 SMD","Solder on the underside, across two adjacent pads. C5 is only for the CC1101. Alternate: TDK C3216X7R1H475K160AC."
+C10,1,Panasonic,EEU-FR1H470,,"Capacitor 47 uF 50 V low-ESR electrolytic, radial","Polarized: - lead in column 5, + in column 6. Bulk capacitor across C8."
+J6,1,Soldered,333011,392-333011,"USB-C female breakout, 22 x 22 mm, 8 pins (GND, CC2, SBU2, D-, D+, SBU1, CC1, VUSB)","Plugs in on its own pin header. Measure CC1 to GND first: if it reads ~5.1k the breakout already has pull-downs, so leave R14/R15 off."
+F1,1,Bourns,MF-R050,,"Resettable fuse (PTC), 0.5 A hold, radial, 5.1 mm leads",USB 5 V input protection.
+D5,1,Littelfuse,SA5.0A,,"TVS diode, unidirectional, 5 V standoff, 500 W, DO-15 axial","USB 5 V surge clamp; mount upright, band toward F1."
+"R14, R15",2,Yageo,MFR-25FBF52-5K1,603-MFR-25FBF52-5K1,"Resistor 5.1k 1% 1/4 W metal film, axial",USB-C CC pull-downs. Leave off if the breakout already has its own.
+PS1,1,Traco Power,TMR 3-1211HI,,"Isolated DC-DC, 9-18 V in, 5 V 600 mA out, 3 W, 3000 VDC I/O isolation, SIP-8","Straddles the isolation barrier. Pins 1 -Vin, 2 +Vin, 3 Remote (open = on), 6 +Vout, 7 -Vout, 8 NC."
+J7,1,Phoenix Contact,1729128,,"Terminal block, 2-pos, 5.08 mm, MKDS 1,5/2-5,08","12 V input (+12V, 0V)."
+F2,1,Bourns,MF-R075,,"Resettable fuse (PTC), 0.75 A hold, radial, 5.1 mm leads",12 V input. The converter draws about 110-150 mA at 12 V; 0.75 A hold rides through start-up inrush.
+"L1, L2",2,Wurth Elektronik,7447462100,710-7447462100,"Inductor 10 uH, radial",Bend the leads to 0.1 in. Any 10 uH radial inductor of about 6 x 8 mm rated 1 A or more should do.
+"D7, D8",2,"(any: onsemi, Vishay, Diodes Inc.)",1N5819,,"Schottky diode 40 V 1 A, DO-41","Diode-OR: converter (D7) and USB-C (D8) into T-ETH 5V IN. Mount upright, band toward +5V_ISO."
+(plugs into J4/J5),1,LILYGO,T-ETH-Lite ESP32-S3 (H674),,"ESP32-S3-WROOM-1 (16 MB flash, 8 MB PSRAM) + W5500 Ethernet dev board, 59 x 28 mm",From LILYGO. Comes with the male headers that fit J4 and J5.
+Perf board build,1,(any),"Pad-per-hole perf board, >= 12 x 7 cm",,"FR-4 prototype board, 2.54 mm pitch, individual pads (not stripboard)","Layout needs 39 x 16 holes (about 99 x 41 mm), with four M3 case mounting holes and a notch at the bottom-right corner (see the layout). Trim the rest."
+Perf board build,1,(any),30 AWG Kynar wire-wrap wire,,Insulated wire for the point-to-point (dashed) connections,19 insulated runs.
+Perf board build,1,(any),22-24 AWG tinned bus wire,,Bare tinned copper for underside runs,
+(plugs into J8),1,Ebyte or compatible,E07-M1101D,,"CC1101 module, 2x4 male header and SMA","Optional, for 345 MHz sensors. See the main README."
