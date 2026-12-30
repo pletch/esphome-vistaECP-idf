@@ -49,7 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # The bus code, shared with esphome-vistaTS: downloaded at this commit when building.
 ECP_BUS_REPO = "https://github.com/pletch/honeywell-ecp-bus.git"
-ECP_BUS_REF = "8bb59495a83c6cdda1ca0ceb106cb82cbaf17637"
+ECP_BUS_REF = "46602b2c6f38b55490b46b45e83697c45565a4ea"
 
 alarm_panel_ns = cg.esphome_ns.namespace("alarm_panel")
 AlarmComponent = alarm_panel_ns.class_("VistaESPHome", cg.PollingComponent)
