@@ -80,7 +80,7 @@ You need a small interface circuit between the 12V ECP bus logic levels and the 
 
 All three have surge protection on the bus lines and a monitor pin connection. Each board's page has its schematic, perf board layout, parts list and bring-up steps, plus an interactive HTML build guide to download.
 
-> **Important:** These boards invert the receive and monitor lines, so set `invert_rx: false` and `invert_monitor: false`. The defaults are `true`.
+> **Important:** These boards invert the receive and monitor lines, so they need `invert_rx: false` and `invert_monitor: false`. The [example YAML](vista-ecp-idf.yaml) sets both. If they are left out, both default to `true`, which suits the archived circuits.
 
 **Simple board:**
 
@@ -104,7 +104,7 @@ For an ESP32 that only uses Wi-Fi, a simple board is usually all you need. The i
 
 Choose it if the ESP32 uses wired Ethernet, stays connected to a computer by USB, or is wired to other grounded equipment. It is a hobby design, not a certified safety barrier.
 
-The earlier optocoupler and divider circuits, including the isolated one contributed by [aselle](https://github.com/aselle/esphome-vistaECP), are now in the [archive](interface_boards/archive/README.md). They still work with the default settings.
+The earlier optocoupler and divider circuits, including the isolated one contributed by [aselle](https://github.com/aselle/esphome-vistaECP), are now in the [archive](interface_boards/archive/README.md). They still work, with `invert_rx` and `invert_monitor` left at their default of `true`. If you start from the example YAML, change both to `true`.
 
 **Connecting ESP32 to Panel example:**
 
@@ -207,7 +207,7 @@ An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwar
 
    The bus code is in a separate repo, [honeywell-ecp-bus](https://github.com/pletch/honeywell-ecp-bus), which ESPHome downloads when it builds. There is nothing to install.
 
-5. **Edit the `vista_alarm_panel:` section** of the YAML to match your panel, pin assignments, and desired partitions.
+5. **Edit the `vista_alarm_panel:` section** of the YAML to match your panel, interface board (`invert_rx` and `invert_monitor`), pin assignments, and desired partitions.
 
 6. **Flash the ESP32** using `esphome run your-config.yaml`.
 
