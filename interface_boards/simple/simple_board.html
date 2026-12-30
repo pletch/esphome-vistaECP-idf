@@ -48,6 +48,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
@@ -1550,6 +1551,8 @@ row to highlight that net on the board. <span id="wcount" class="mute"></span> <
 <li>Don't use GPIOs that are strapping pins on your ESP32 variant: the pull-ups on RX and MON and the pull-down on TX would
 affect how it boots.</li>
 </ul>
+
+
 
 <h2 id="bringup">Bring-up</h2>
 <ol class="steps"><li><input type=checkbox data-k="t0" aria-label="done"><div><b>No shorts.</b> With nothing connected, neither RED nor 3V3 should read as a short to GND.</div></li><li><input type=checkbox data-k="t1" aria-label="done"><div><b>Logic side.</b> With nothing on J1, connect only 3V3 and GND on J2. RX and MON should read about 3.3 V, and TX 0 V.</div></li><li><input type=checkbox data-k="t2" aria-label="done"><div><b>Red and Black only.</b> Check their polarity with a meter, then connect them. Green should stay at 0 V.</div></li><li><input type=checkbox data-k="t3" aria-label="done"><div><b>Transmit and monitor.</b> With the panel&#x27;s Green not connected, touch TX to 3V3. Green should rise to nearly 12 V, and MON should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t4" aria-label="done"><div><b>Receive.</b> With the panel&#x27;s Yellow not connected, touch J1 YEL to RED. RX should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t5" aria-label="done"><div><b>On the bus.</b> Power off, connect everything, and check that keypad messages appear in the log.</div></li><li><input type=checkbox data-k="t6" aria-label="done"><div><b>Restart.</b> Restart the ESP32 while it is on the bus, and check that the panel&#x27;s other keypads are undisturbed.</div></li></ol>

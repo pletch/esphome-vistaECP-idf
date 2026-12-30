@@ -9,6 +9,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
@@ -487,13 +488,16 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <rect class="smd" x="266.9" y="423.1" width="44.2" height="21.8" rx="2"/>
 </g>
 <g><title>C2 47 µF</title>
-<circle class="cap" cx="255.0" cy="298.0" r="42.2"/>
-<text class="pl" x="226" y="290" text-anchor="middle">+</text>
+<circle class="cap" cx="357.0" cy="332.0" r="42.2"/>
+<text class="pl" x="328" y="324" text-anchor="middle">+</text>
+</g>
+<g><title>SW1 5V</title>
+<rect class="slide" x="170.0" y="264.0" width="136.0" height="68.0" rx="2"/>
 </g>
 <g><title>D4 1N5819</title>
-<line class="lead" x1="136" y1="332" x2="204" y2="332"/>
-<circle class="tvs" cx="136" cy="332" r="18.0"/>
-<path class="band" d="M122 342h28"/>
+<line class="lead" x1="136" y1="366" x2="204" y2="366"/>
+<circle class="tvs" cx="136" cy="366" r="18.0"/>
+<path class="band" d="M122 376h28"/>
 </g>
 </g>
 <polyline class="wire" data-net="YEL" style="stroke:#c99400" points="884,94 782,94"><title>YEL</title></polyline>
@@ -504,7 +508,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="374,162 374,196"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="408,162 408,434"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="408,366 272,366 272,434"><title>GND</title></polyline>
-<polyline class="wire" data-net="GND" style="stroke:#222222" points="272,298 272,366"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="374,332 374,366"><title>GND</title></polyline>
 <polyline class="wire" data-net="RED" style="stroke:#c1121f" points="884,230 476,230 476,332"><title>RED</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="884,298 782,298"><title>GRN</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="816,298 816,366 782,366"><title>GRN</title></polyline>
@@ -520,8 +524,10 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="578,332 544,332 544,502 170,502 170,230 136,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="204,230 170,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="V12F" style="stroke:#e0559a" points="442,332 442,468 306,468 306,434"><title>V12F</title></polyline>
-<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="238,434 204,434 204,298 238,298"><title>V5</title></polyline>
-<polyline class="wire" data-net="V5O" style="stroke:#8a1a8a" points="136,264 136,332"><title>V5O</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="238,434 238,332 340,332"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="272,332 272,298"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5S" style="stroke:#5b3fc4" points="238,298 204,298 204,366"><title>V5S</title></polyline>
+<polyline class="wire" data-net="V5O" style="stroke:#b0268c" points="136,264 136,366"><title>V5O</title></polyline>
 <circle class="pad" data-net="YEL" cx="884" cy="94" r="4.2"><title>J1.YEL · YEL</title></circle>
 <text class="pw" x="921" y="98" text-anchor="middle">YEL</text>
 <circle class="pad" data-net="GND" cx="884" cy="162" r="4.2"><title>J1.BLK · GND</title></circle>
@@ -616,12 +622,16 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <circle class="pad" data-net="V12F" cx="306" cy="434" r="4.2"><title>C3.1 · V12F</title></circle>
 <circle class="pad" data-net="GND" cx="272" cy="434" r="4.2"><title>C3.2 · GND</title></circle>
 <text class="pm" x="289" y="425" text-anchor="middle">C3</text>
-<circle class="pad" data-net="V5" cx="238" cy="298" r="4.2"><title>C2.+ · V5</title></circle>
-<circle class="pad" data-net="GND" cx="272" cy="298" r="4.2"><title>C2.- · GND</title></circle>
-<text class="pm" x="255" y="289" text-anchor="middle">C2</text>
-<circle class="pad" data-net="V5O" cx="136" cy="332" r="4.2"><title>D4.K · V5O</title></circle>
-<circle class="pad" data-net="V5" cx="204" cy="332" r="4.2"><title>D4.A · V5</title></circle>
-<text class="pm" x="170" y="323" text-anchor="middle">D4</text>
+<circle class="pad" data-net="V5" cx="340" cy="332" r="4.2"><title>C2.+ · V5</title></circle>
+<circle class="pad" data-net="GND" cx="374" cy="332" r="4.2"><title>C2.- · GND</title></circle>
+<text class="pm" x="357" y="323" text-anchor="middle">C2</text>
+<circle class="pad" data-net="V5" cx="272" cy="298" r="4.2"><title>SW1.1 · V5</title></circle>
+<circle class="pad" data-net="V5S" cx="238" cy="298" r="4.2"><title>SW1.2 · V5S</title></circle>
+<circle class="pad" data-net="V5S" cx="204" cy="298" r="4.2"><title>SW1.3 · V5S</title></circle>
+<text class="pm" x="238" y="289" text-anchor="middle">SW1</text>
+<circle class="pad" data-net="V5O" cx="136" cy="366" r="4.2"><title>D4.K · V5O</title></circle>
+<circle class="pad" data-net="V5S" cx="204" cy="366" r="4.2"><title>D4.A · V5S</title></circle>
+<text class="pm" x="170" y="357" text-anchor="middle">D4</text>
 <text class="pl" x="911" y="45" text-anchor="middle">J1</text>
 <text class="pl" x="136" y="34" text-anchor="middle">J2 to ESP32</text>
 </svg>

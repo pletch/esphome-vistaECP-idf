@@ -30,7 +30,8 @@ NET_INFO = {
     "Q1B": "Q1 base (R1 / R10).",
     "Q1C": "Q1 collector, into R12.",
     "V12F": "Red after L1: U1's filtered 12 V input.",
-    "V5": "U1's 5 V output, before D4.",
+    "V5": "U1's 5 V output, before SW1.",
+    "V5S": "5 V after SW1, into D4. Off when SW1 is off.",
     "V5O": "About 4.7 V after D4, to the ESP32 board's 5V pin.",
 }
 
@@ -51,12 +52,13 @@ BUILD = [
 
 BUILD_POWERED = [
     ("Cut the board", "Cut a pad-per-hole board to 24 × 15 holes (about 61 × 38 mm). Don't use stripboard: its strips would short the layout."),
-    ("Bare wires", "Solder the runs on the underside from the wiring list below, using the underside view. Use 22 AWG or heavier for RED, V12F, V5, V5O and GND. Adjacent runs are 0.1 in apart, so check each one for bridges as you go."),
+    ("Bare wires", "Solder the runs on the underside from the wiring list below, using the underside view. Use 22 AWG or heavier for RED, V12F, V5, V5S, V5O and GND. Adjacent runs are 0.1 in apart, so check each one for bridges as you go."),
     ("C3", "Solder this 1206 capacitor on the underside, across U1's pin 1 and 2 pads (17,11 and 18,11). Leave the holes open for U1's pins."),
     *BUILD[2:5],
-    ("Diodes", "D1, D2 and D3 stand on the banded (cathode) end, on the Yellow, Red or Green pad. The long lead goes to the Black run in row 3. Sleeve D3's lead, which passes over other parts' pads. D4 stands on its banded end at 22,8, and its long lead goes to 20,8."),
+    ("Diodes", "D1, D2 and D3 stand on the banded (cathode) end, on the Yellow, Red or Green pad. The long lead goes to the Black run in row 3. Sleeve D3's lead, which passes over other parts' pads. D4 stands on its banded end at 22,9, and its long lead goes to 20,9."),
     ("U1", "Its marked face goes towards row 14, so that pin 1 is on the J1 side. Turned round, the 12 V input and the 5 V output swap, so check pin 1 against the marking before soldering."),
-    ("L1, C1 and C2", "L1 goes in either way round. C1's + lead goes in column 13 and C2's in column 19: the stripe on the case marks the - lead."),
+    ("L1, C1 and C2", "L1 goes in either way round. C1's + lead goes in column 13 and C2's in column 16: the stripe on the case marks the - lead."),
+    ("SW1", "Its three pins go in row 7, columns 18 to 20, either way round. Slid towards J1 it is on. Mark ON and OFF beside it. Without a switch, fit a 2-pin header at 18,7 and 19,7: jumper on is ON."),
     BUILD[-1],
 ]  # fmt: skip
 
@@ -73,8 +75,9 @@ TEST = [
 
 TEST_POWERED = [
     ("No shorts", "With nothing connected, none of RED, 3V3 and 5V should read as a short to GND."),
-    ("5 V supply", "With nothing on J2, check the polarity of Red and Black with a meter, then connect them. J2 5V should read about 4.7 to 5.0 V, and Green should stay at 0 V. Don't go on until this is right."),
-    ("Logic side", "Disconnect Red, connect only 5V, GND and 3V3 to the ESP32 board, then reconnect Red. The ESP32 should start. RX and MON should read about 3.3 V, and TX 0 V."),
+    ("5 V supply", "With nothing on J2, check the polarity of Red and Black with a meter, then connect them. With SW1 on, J2 5V should read about 4.7 to 5.0 V, and Green should stay at 0 V. Don't go on until this is right."),
+    ("SW1", "Slide it to OFF. J2 5V should fall to about 0 V. If ON and OFF are the other way round, mark them to match."),
+    ("Logic side", "Disconnect Red, connect only 5V, GND and 3V3 to the ESP32 board, slide SW1 to ON, then reconnect Red. The ESP32 should start. RX and MON should read about 3.3 V, and TX 0 V."),
     *TEST[3:],
 ]  # fmt: skip
 
@@ -101,6 +104,7 @@ SHEET_POWER = (
     (
         "<p>U1 is a switching step-down regulator that makes 5 V from Red. It is over 90% efficient, so it needs no heatsink.</p>"
         "<p>L1, C1 and C3 keep its switching current off the keypad bus. C2 helps with the ESP32's Wi-Fi current peaks.</p>"
+        "<p>SW1 cuts the 5 V to the ESP32, so that a USB cable can be connected safely. It is drawn open (off).</p>"
         "<p>D4 stops USB power on the ESP32 board from feeding back through U1 into the panel's Red. It drops the output to "
         "about 4.7 V, which suits the 5V pin of a board with its own 3.3 V regulator.</p>"
     ),
@@ -253,12 +257,27 @@ def page(b):
         heading = "Bus-powered simple ECP interface board (not isolated)"
         lede = """The <a href="../simple/simple_board.html">simple board</a> with a 5 V regulator added, so the panel's keypad bus
 powers the ESP32 and no other supply is needed. It carries Yellow (receive), Green (transmit) and, optionally, the Green monitor."""
-        warn = """<div class="warn"><b>Before connecting USB as well,</b> check that your ESP32 board has a diode between its USB port and its
-5V pin, as Espressif's DevKitC boards do. D4 protects the panel, but without a diode on the ESP32 board, this board's 5 V would reach the
-computer's USB port. If you aren't sure, disconnect Red first. A computer also joins the panel's ground to its own.</div>"""
+        warn = """<div class="warn"><b>Turn SW1 off before connecting USB,</b> and unplug USB before turning it back on. Otherwise this
+board's 5 V can reach the computer's USB port. The receive, transmit and monitor circuits still work with SW1 off. USB also joins the
+panel's ground to the computer's; a laptop running on its battery avoids that. <a href="#usb">More about USB</a>.</div>"""
         protection = """<li><b>D2</b> also protects U1, whose input is rated to 36 V.</li>
-<li><b>D4 (1N5819)</b> keeps USB power out of the panel's Red when the panel is off.</li>"""
+<li><b>SW1</b> keeps this board's 5 V out of the computer's USB port.</li>
+<li><b>D4 (1N5819)</b> keeps USB power out of the panel's Red, even if SW1 is left on.</li>"""
         size = "61 × 38 mm"
+        usb = """<h3 id="usb">Connecting USB</h3>
+<ol><li>Slide SW1 to OFF. The ESP32 stops.</li><li>Plug in USB. The ESP32 restarts on USB power, and can stay on the bus.</li>
+<li>When finished, unplug USB, then slide SW1 to ON.</li></ol>
+<p><b>USB also joins the panel's ground to the computer's</b>, and SW1 doesn't change that:</p>
+<ul><li>A laptop running on its battery, with nothing else grounded plugged into it, is the safest choice.</li>
+<li>Before using a grounded computer, measure AC and DC volts between the panel's Black and the metal shell of the computer's USB
+connector. If either is more than about 1 V, use a laptop on battery instead.</li>
+<li>Don't leave USB connected permanently, or during a thunderstorm. For a permanent USB connection, use the
+<a href="../isolated/isolated_board.html">isolated board</a>.</li>
+<li>Updating over Wi-Fi avoids all of this.</li></ul>
+<p>If your ESP32 board has a diode between its USB port and its 5V pin, as Espressif's DevKitC boards do, SW1 can stay on. To check,
+disconnect everything from the ESP32 board and set a multimeter to diode mode. Put the red probe on the USB connector's 5 V (VBUS)
+contact and the black probe on the 5V pin, then swap them. About 0.2 to 0.4 V one way and open the other means there is a diode. Near zero
+both ways means there isn't. If the result isn't clear, use SW1.</p>"""
         build, test = BUILD_POWERED, TEST_POWERED
         pin5 = """<tr><td>J2 5V</td><td>The ESP32 board's <b>5V</b> (VIN) pin. Never its 3V3 pin</td></tr>"""
         supply = """<li><b>Check the panel's auxiliary current budget.</b> With Wi-Fi, expect very roughly 50 to 80 mA from Red on average
@@ -268,7 +287,7 @@ panel's backup battery in a power cut, which keeps the ESP32 up but shortens the
         heading = "Simple ECP interface board (not isolated)"
         lede = """Four transistors, three surge-protection diodes and a handful of resistors between a Vista panel's keypad bus
 and an ESP32. It carries Yellow (receive), Green (transmit) and, optionally, the Green monitor."""
-        warn = protection = pin5 = ""
+        warn = protection = pin5 = usb = ""
         size = "61 × 31 mm"
         build, test = BUILD, TEST
         supply = """<li><b>Red only powers the Green driver.</b> The ESP32 needs its own supply, such as USB. To run it from Red, build the
@@ -349,6 +368,8 @@ row to highlight that net on the board. <span id="wcount" class="mute"></span> <
 <li>Don't use GPIOs that are strapping pins on your ESP32 variant: the pull-ups on RX and MON and the pull-down on TX would
 affect how it boots.</li>
 </ul>
+
+{usb}
 
 <h2 id="bringup">Bring-up</h2>
 <ol class="steps">{steps("t", test)}</ol>

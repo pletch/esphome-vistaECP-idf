@@ -13,6 +13,7 @@ U1,1,Traco Power,TSR 2-2450,,"Step-down regulator, 6.5-36 V in, 5 V 2 A out, SIP
 L1,1,Wurth Elektronik,7447462100,710-7447462100,"Inductor 10 uH 2.5 A, radial, 6 mm, 2.5 mm leads",Any 10 uH radial inductor of about this size rated 1 A or more should do.
 "C1, C2",2,Panasonic,EEU-FR1H470,,"Capacitor 47 uF 50 V low-ESR electrolytic, radial, 6.3 x 11.2 mm, 2.5 mm leads",Polarized. The EEU-FR1H470B version has 5 mm leads.
 C3,1,Samsung Electro-Mechanics,CL31B475KBHNNNE,,"Capacitor 4.7 uF 50 V X7R ceramic, 1206 SMD","Solder on the underside, across U1's pins 1 and 2. Alternate: TDK C3216X7R1H475K160AC."
+SW1,1,C&K,TS01CQE,,"Slide switch, SPDT on-on, 3 A 28 V DC, 0.1 in PC pins, vertical, 10.2 x 5.1 mm","Any SPDT slide switch with 0.1 in pins rated 1 A or more fits electrically: check its body size. Or a 2-pin 2.54 mm header with a jumper cap."
 D4,1,"(any: onsemi, Vishay, Diodes Inc.)",1N5819,,"Schottky diode 40 V 1 A, DO-41","Mount upright, band toward J2's 5V."
 J1,1,Phoenix Contact,1729144,,"Terminal block, 4-pos, 5.08 mm pitch",
 J2,1,Wurth Elektronik,61300611121,,"Header, 1x6, 2.54 mm, straight",Any 1x6 2.54 mm male header works.

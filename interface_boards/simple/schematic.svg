@@ -9,6 +9,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}

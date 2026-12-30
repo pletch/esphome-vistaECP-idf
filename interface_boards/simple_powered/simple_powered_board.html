@@ -48,6 +48,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
@@ -68,9 +69,9 @@ powers the ESP32 and no other supply is needed. It carries Yellow (receive), Gre
 already invert Yellow and Green. TX needs no setting.</div>
 <div class="warn"><b>This board joins the ESP32's ground to the panel's.</b> If the ESP32 has wired Ethernet, or connects to
 anything else that is grounded, use the <a href="../isolated/isolated_board.html">isolated board</a> instead.</div>
-<div class="warn"><b>Before connecting USB as well,</b> check that your ESP32 board has a diode between its USB port and its
-5V pin, as Espressif's DevKitC boards do. D4 protects the panel, but without a diode on the ESP32 board, this board's 5 V would reach the
-computer's USB port. If you aren't sure, disconnect Red first. A computer also joins the panel's ground to its own.</div>
+<div class="warn"><b>Turn SW1 off before connecting USB,</b> and unplug USB before turning it back on. Otherwise this
+board's 5 V can reach the computer's USB port. The receive, transmit and monitor circuits still work with SW1 off. USB also joins the
+panel's ground to the computer's; a laptop running on its battery avoids that. <a href="#usb">More about USB</a>.</div>
 
 <h2 id="circuit">Circuit</h2>
 <h3>Yellow receive (Q4)</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 22 760 265" role="img" aria-label="Schematic of the bus-powered simple ECP interface board">
@@ -207,42 +208,49 @@ computer's USB port. If you aren't sure, disconnect Red first. A computer also j
 <path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
 <text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
 
-<polyline class="sw" points="106,1060 356,1060"/>
+<polyline class="sw" points="106,1060 340,1060"/>
 <circle class="term" cx="100" cy="1060" r="6"/>
 <text class="st" x="88" y="1064" text-anchor="end">J1 Red</text>
 <path class="sw" style="fill:#fff" d="M130 1060a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>
 <text class="sl" x="160" y="1044" text-anchor="middle">L1 10 µH</text>
-<circle class="sym" cx="215" cy="1060" r="3.5"/>
-<polyline class="sw" points="215,1060 215,1094"/>
-<path class="sw" d="M203 1094h24M203 1102h24"/>
-<polyline class="sw" points="215,1102 215,1140"/>
-<text class="sl" x="206" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="225" y="1122" text-anchor="start">C1 47 µF</text>
-<path class="sw" d="M215 1140v6M205 1146h20M209 1151h12M213 1156h4"/>
-<circle class="sym" cx="300" cy="1060" r="3.5"/>
-<polyline class="sw" points="300,1060 300,1094"/>
-<path class="sw" d="M288 1094h24M288 1102h24"/>
-<polyline class="sw" points="300,1102 300,1140"/>
-<text class="sl" x="310" y="1122" text-anchor="start">C3 4.7 µF</text>
-<path class="sw" d="M300 1140v6M290 1146h20M294 1151h12M298 1156h4"/>
-<rect class="rs" x="356" y="1034" width="110" height="52" rx="2"/>
-<text class="sl" x="411" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
-<text class="sl" x="362" y="1064" text-anchor="start">1 +Vin</text>
-<text class="sl" x="460" y="1064" text-anchor="end">+Vout 3</text>
-<text class="sl" x="411" y="1081" text-anchor="middle">2 GND</text>
-<polyline class="sw" points="411,1086 411,1140"/>
-<path class="sw" d="M411 1140v6M401 1146h20M405 1151h12M409 1156h4"/>
-<polyline class="sw" points="466,1060 634,1060"/>
-<circle class="sym" cx="500" cy="1060" r="3.5"/>
-<polyline class="sw" points="500,1060 500,1094"/>
-<path class="sw" d="M488 1094h24M488 1102h24"/>
-<polyline class="sw" points="500,1102 500,1140"/>
-<text class="sl" x="491" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="510" y="1122" text-anchor="start">C2 47 µF</text>
-<path class="sw" d="M500 1140v6M490 1146h20M494 1151h12M498 1156h4"/>
-<path class="sym" d="M570 1051v18l16 -9z"/>
-<path class="sw" d="M581 1054v-4h6v20h6v-4"/>
-<text class="sl" x="580" y="1042" text-anchor="middle">D4 1N5819</text>
+<circle class="sym" cx="205" cy="1060" r="3.5"/>
+<polyline class="sw" points="205,1060 205,1094"/>
+<path class="sw" d="M193 1094h24M193 1102h24"/>
+<polyline class="sw" points="205,1102 205,1140"/>
+<text class="sl" x="196" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="215" y="1122" text-anchor="start">C1 47 µF</text>
+<path class="sw" d="M205 1140v6M195 1146h20M199 1151h12M203 1156h4"/>
+<circle class="sym" cx="282" cy="1060" r="3.5"/>
+<polyline class="sw" points="282,1060 282,1094"/>
+<path class="sw" d="M270 1094h24M270 1102h24"/>
+<polyline class="sw" points="282,1102 282,1140"/>
+<text class="sl" x="292" y="1122" text-anchor="start">C3 4.7 µF</text>
+<path class="sw" d="M282 1140v6M272 1146h20M276 1151h12M280 1156h4"/>
+<rect class="rs" x="340" y="1034" width="110" height="52" rx="2"/>
+<text class="sl" x="395" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
+<text class="sl" x="346" y="1064" text-anchor="start">1 +Vin</text>
+<text class="sl" x="444" y="1064" text-anchor="end">+Vout 3</text>
+<text class="sl" x="395" y="1081" text-anchor="middle">2 GND</text>
+<polyline class="sw" points="395,1086 395,1140"/>
+<path class="sw" d="M395 1140v6M385 1146h20M389 1151h12M393 1156h4"/>
+<polyline class="sw" points="450,1060 500,1060"/>
+<circle class="sym" cx="472" cy="1060" r="3.5"/>
+<polyline class="sw" points="472,1060 472,1094"/>
+<path class="sw" d="M460 1094h24M460 1102h24"/>
+<polyline class="sw" points="472,1102 472,1140"/>
+<text class="sl" x="463" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="482" y="1122" text-anchor="start">C2 47 µF</text>
+<path class="sw" d="M472 1140v6M462 1146h20M466 1151h12M470 1156h4"/>
+<polyline class="sw" points="504,1058 533,1044"/>
+<circle class="term" cx="503" cy="1060" r="3.5"/>
+<circle class="term" cx="537" cy="1060" r="3.5"/>
+<text class="sl" x="520" y="1036" text-anchor="middle">SW1</text>
+<text class="sl" x="503" y="1078" text-anchor="middle">1</text>
+<text class="sl" x="540" y="1078" text-anchor="middle">2, 3</text>
+<polyline class="sw" points="541,1060 634,1060"/>
+<path class="sym" d="M580 1051v18l16 -9z"/>
+<path class="sw" d="M591 1054v-4h6v20h6v-4"/>
+<text class="sl" x="592" y="1042" text-anchor="middle">D4 1N5819</text>
 <circle class="term" cx="640" cy="1060" r="6"/>
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>
@@ -381,42 +389,49 @@ computer's USB port. If you aren't sure, disconnect Red first. A computer also j
 <path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
 <text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
 
-<polyline class="sw" points="106,1060 356,1060"/>
+<polyline class="sw" points="106,1060 340,1060"/>
 <circle class="term" cx="100" cy="1060" r="6"/>
 <text class="st" x="88" y="1064" text-anchor="end">J1 Red</text>
 <path class="sw" style="fill:#fff" d="M130 1060a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>
 <text class="sl" x="160" y="1044" text-anchor="middle">L1 10 µH</text>
-<circle class="sym" cx="215" cy="1060" r="3.5"/>
-<polyline class="sw" points="215,1060 215,1094"/>
-<path class="sw" d="M203 1094h24M203 1102h24"/>
-<polyline class="sw" points="215,1102 215,1140"/>
-<text class="sl" x="206" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="225" y="1122" text-anchor="start">C1 47 µF</text>
-<path class="sw" d="M215 1140v6M205 1146h20M209 1151h12M213 1156h4"/>
-<circle class="sym" cx="300" cy="1060" r="3.5"/>
-<polyline class="sw" points="300,1060 300,1094"/>
-<path class="sw" d="M288 1094h24M288 1102h24"/>
-<polyline class="sw" points="300,1102 300,1140"/>
-<text class="sl" x="310" y="1122" text-anchor="start">C3 4.7 µF</text>
-<path class="sw" d="M300 1140v6M290 1146h20M294 1151h12M298 1156h4"/>
-<rect class="rs" x="356" y="1034" width="110" height="52" rx="2"/>
-<text class="sl" x="411" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
-<text class="sl" x="362" y="1064" text-anchor="start">1 +Vin</text>
-<text class="sl" x="460" y="1064" text-anchor="end">+Vout 3</text>
-<text class="sl" x="411" y="1081" text-anchor="middle">2 GND</text>
-<polyline class="sw" points="411,1086 411,1140"/>
-<path class="sw" d="M411 1140v6M401 1146h20M405 1151h12M409 1156h4"/>
-<polyline class="sw" points="466,1060 634,1060"/>
-<circle class="sym" cx="500" cy="1060" r="3.5"/>
-<polyline class="sw" points="500,1060 500,1094"/>
-<path class="sw" d="M488 1094h24M488 1102h24"/>
-<polyline class="sw" points="500,1102 500,1140"/>
-<text class="sl" x="491" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="510" y="1122" text-anchor="start">C2 47 µF</text>
-<path class="sw" d="M500 1140v6M490 1146h20M494 1151h12M498 1156h4"/>
-<path class="sym" d="M570 1051v18l16 -9z"/>
-<path class="sw" d="M581 1054v-4h6v20h6v-4"/>
-<text class="sl" x="580" y="1042" text-anchor="middle">D4 1N5819</text>
+<circle class="sym" cx="205" cy="1060" r="3.5"/>
+<polyline class="sw" points="205,1060 205,1094"/>
+<path class="sw" d="M193 1094h24M193 1102h24"/>
+<polyline class="sw" points="205,1102 205,1140"/>
+<text class="sl" x="196" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="215" y="1122" text-anchor="start">C1 47 µF</text>
+<path class="sw" d="M205 1140v6M195 1146h20M199 1151h12M203 1156h4"/>
+<circle class="sym" cx="282" cy="1060" r="3.5"/>
+<polyline class="sw" points="282,1060 282,1094"/>
+<path class="sw" d="M270 1094h24M270 1102h24"/>
+<polyline class="sw" points="282,1102 282,1140"/>
+<text class="sl" x="292" y="1122" text-anchor="start">C3 4.7 µF</text>
+<path class="sw" d="M282 1140v6M272 1146h20M276 1151h12M280 1156h4"/>
+<rect class="rs" x="340" y="1034" width="110" height="52" rx="2"/>
+<text class="sl" x="395" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
+<text class="sl" x="346" y="1064" text-anchor="start">1 +Vin</text>
+<text class="sl" x="444" y="1064" text-anchor="end">+Vout 3</text>
+<text class="sl" x="395" y="1081" text-anchor="middle">2 GND</text>
+<polyline class="sw" points="395,1086 395,1140"/>
+<path class="sw" d="M395 1140v6M385 1146h20M389 1151h12M393 1156h4"/>
+<polyline class="sw" points="450,1060 500,1060"/>
+<circle class="sym" cx="472" cy="1060" r="3.5"/>
+<polyline class="sw" points="472,1060 472,1094"/>
+<path class="sw" d="M460 1094h24M460 1102h24"/>
+<polyline class="sw" points="472,1102 472,1140"/>
+<text class="sl" x="463" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="482" y="1122" text-anchor="start">C2 47 µF</text>
+<path class="sw" d="M472 1140v6M462 1146h20M466 1151h12M470 1156h4"/>
+<polyline class="sw" points="504,1058 533,1044"/>
+<circle class="term" cx="503" cy="1060" r="3.5"/>
+<circle class="term" cx="537" cy="1060" r="3.5"/>
+<text class="sl" x="520" y="1036" text-anchor="middle">SW1</text>
+<text class="sl" x="503" y="1078" text-anchor="middle">1</text>
+<text class="sl" x="540" y="1078" text-anchor="middle">2, 3</text>
+<polyline class="sw" points="541,1060 634,1060"/>
+<path class="sym" d="M580 1051v18l16 -9z"/>
+<path class="sw" d="M591 1054v-4h6v20h6v-4"/>
+<text class="sl" x="592" y="1042" text-anchor="middle">D4 1N5819</text>
 <circle class="term" cx="640" cy="1060" r="6"/>
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>
@@ -555,42 +570,49 @@ computer's USB port. If you aren't sure, disconnect Red first. A computer also j
 <path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
 <text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
 
-<polyline class="sw" points="106,1060 356,1060"/>
+<polyline class="sw" points="106,1060 340,1060"/>
 <circle class="term" cx="100" cy="1060" r="6"/>
 <text class="st" x="88" y="1064" text-anchor="end">J1 Red</text>
 <path class="sw" style="fill:#fff" d="M130 1060a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>
 <text class="sl" x="160" y="1044" text-anchor="middle">L1 10 µH</text>
-<circle class="sym" cx="215" cy="1060" r="3.5"/>
-<polyline class="sw" points="215,1060 215,1094"/>
-<path class="sw" d="M203 1094h24M203 1102h24"/>
-<polyline class="sw" points="215,1102 215,1140"/>
-<text class="sl" x="206" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="225" y="1122" text-anchor="start">C1 47 µF</text>
-<path class="sw" d="M215 1140v6M205 1146h20M209 1151h12M213 1156h4"/>
-<circle class="sym" cx="300" cy="1060" r="3.5"/>
-<polyline class="sw" points="300,1060 300,1094"/>
-<path class="sw" d="M288 1094h24M288 1102h24"/>
-<polyline class="sw" points="300,1102 300,1140"/>
-<text class="sl" x="310" y="1122" text-anchor="start">C3 4.7 µF</text>
-<path class="sw" d="M300 1140v6M290 1146h20M294 1151h12M298 1156h4"/>
-<rect class="rs" x="356" y="1034" width="110" height="52" rx="2"/>
-<text class="sl" x="411" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
-<text class="sl" x="362" y="1064" text-anchor="start">1 +Vin</text>
-<text class="sl" x="460" y="1064" text-anchor="end">+Vout 3</text>
-<text class="sl" x="411" y="1081" text-anchor="middle">2 GND</text>
-<polyline class="sw" points="411,1086 411,1140"/>
-<path class="sw" d="M411 1140v6M401 1146h20M405 1151h12M409 1156h4"/>
-<polyline class="sw" points="466,1060 634,1060"/>
-<circle class="sym" cx="500" cy="1060" r="3.5"/>
-<polyline class="sw" points="500,1060 500,1094"/>
-<path class="sw" d="M488 1094h24M488 1102h24"/>
-<polyline class="sw" points="500,1102 500,1140"/>
-<text class="sl" x="491" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="510" y="1122" text-anchor="start">C2 47 µF</text>
-<path class="sw" d="M500 1140v6M490 1146h20M494 1151h12M498 1156h4"/>
-<path class="sym" d="M570 1051v18l16 -9z"/>
-<path class="sw" d="M581 1054v-4h6v20h6v-4"/>
-<text class="sl" x="580" y="1042" text-anchor="middle">D4 1N5819</text>
+<circle class="sym" cx="205" cy="1060" r="3.5"/>
+<polyline class="sw" points="205,1060 205,1094"/>
+<path class="sw" d="M193 1094h24M193 1102h24"/>
+<polyline class="sw" points="205,1102 205,1140"/>
+<text class="sl" x="196" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="215" y="1122" text-anchor="start">C1 47 µF</text>
+<path class="sw" d="M205 1140v6M195 1146h20M199 1151h12M203 1156h4"/>
+<circle class="sym" cx="282" cy="1060" r="3.5"/>
+<polyline class="sw" points="282,1060 282,1094"/>
+<path class="sw" d="M270 1094h24M270 1102h24"/>
+<polyline class="sw" points="282,1102 282,1140"/>
+<text class="sl" x="292" y="1122" text-anchor="start">C3 4.7 µF</text>
+<path class="sw" d="M282 1140v6M272 1146h20M276 1151h12M280 1156h4"/>
+<rect class="rs" x="340" y="1034" width="110" height="52" rx="2"/>
+<text class="sl" x="395" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
+<text class="sl" x="346" y="1064" text-anchor="start">1 +Vin</text>
+<text class="sl" x="444" y="1064" text-anchor="end">+Vout 3</text>
+<text class="sl" x="395" y="1081" text-anchor="middle">2 GND</text>
+<polyline class="sw" points="395,1086 395,1140"/>
+<path class="sw" d="M395 1140v6M385 1146h20M389 1151h12M393 1156h4"/>
+<polyline class="sw" points="450,1060 500,1060"/>
+<circle class="sym" cx="472" cy="1060" r="3.5"/>
+<polyline class="sw" points="472,1060 472,1094"/>
+<path class="sw" d="M460 1094h24M460 1102h24"/>
+<polyline class="sw" points="472,1102 472,1140"/>
+<text class="sl" x="463" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="482" y="1122" text-anchor="start">C2 47 µF</text>
+<path class="sw" d="M472 1140v6M462 1146h20M466 1151h12M470 1156h4"/>
+<polyline class="sw" points="504,1058 533,1044"/>
+<circle class="term" cx="503" cy="1060" r="3.5"/>
+<circle class="term" cx="537" cy="1060" r="3.5"/>
+<text class="sl" x="520" y="1036" text-anchor="middle">SW1</text>
+<text class="sl" x="503" y="1078" text-anchor="middle">1</text>
+<text class="sl" x="540" y="1078" text-anchor="middle">2, 3</text>
+<polyline class="sw" points="541,1060 634,1060"/>
+<path class="sym" d="M580 1051v18l16 -9z"/>
+<path class="sw" d="M591 1054v-4h6v20h6v-4"/>
+<text class="sl" x="592" y="1042" text-anchor="middle">D4 1N5819</text>
 <circle class="term" cx="640" cy="1060" r="6"/>
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>
@@ -729,47 +751,54 @@ computer's USB port. If you aren't sure, disconnect Red first. A computer also j
 <path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
 <text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
 
-<polyline class="sw" points="106,1060 356,1060"/>
+<polyline class="sw" points="106,1060 340,1060"/>
 <circle class="term" cx="100" cy="1060" r="6"/>
 <text class="st" x="88" y="1064" text-anchor="end">J1 Red</text>
 <path class="sw" style="fill:#fff" d="M130 1060a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>
 <text class="sl" x="160" y="1044" text-anchor="middle">L1 10 µH</text>
-<circle class="sym" cx="215" cy="1060" r="3.5"/>
-<polyline class="sw" points="215,1060 215,1094"/>
-<path class="sw" d="M203 1094h24M203 1102h24"/>
-<polyline class="sw" points="215,1102 215,1140"/>
-<text class="sl" x="206" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="225" y="1122" text-anchor="start">C1 47 µF</text>
-<path class="sw" d="M215 1140v6M205 1146h20M209 1151h12M213 1156h4"/>
-<circle class="sym" cx="300" cy="1060" r="3.5"/>
-<polyline class="sw" points="300,1060 300,1094"/>
-<path class="sw" d="M288 1094h24M288 1102h24"/>
-<polyline class="sw" points="300,1102 300,1140"/>
-<text class="sl" x="310" y="1122" text-anchor="start">C3 4.7 µF</text>
-<path class="sw" d="M300 1140v6M290 1146h20M294 1151h12M298 1156h4"/>
-<rect class="rs" x="356" y="1034" width="110" height="52" rx="2"/>
-<text class="sl" x="411" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
-<text class="sl" x="362" y="1064" text-anchor="start">1 +Vin</text>
-<text class="sl" x="460" y="1064" text-anchor="end">+Vout 3</text>
-<text class="sl" x="411" y="1081" text-anchor="middle">2 GND</text>
-<polyline class="sw" points="411,1086 411,1140"/>
-<path class="sw" d="M411 1140v6M401 1146h20M405 1151h12M409 1156h4"/>
-<polyline class="sw" points="466,1060 634,1060"/>
-<circle class="sym" cx="500" cy="1060" r="3.5"/>
-<polyline class="sw" points="500,1060 500,1094"/>
-<path class="sw" d="M488 1094h24M488 1102h24"/>
-<polyline class="sw" points="500,1102 500,1140"/>
-<text class="sl" x="491" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="510" y="1122" text-anchor="start">C2 47 µF</text>
-<path class="sw" d="M500 1140v6M490 1146h20M494 1151h12M498 1156h4"/>
-<path class="sym" d="M570 1051v18l16 -9z"/>
-<path class="sw" d="M581 1054v-4h6v20h6v-4"/>
-<text class="sl" x="580" y="1042" text-anchor="middle">D4 1N5819</text>
+<circle class="sym" cx="205" cy="1060" r="3.5"/>
+<polyline class="sw" points="205,1060 205,1094"/>
+<path class="sw" d="M193 1094h24M193 1102h24"/>
+<polyline class="sw" points="205,1102 205,1140"/>
+<text class="sl" x="196" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="215" y="1122" text-anchor="start">C1 47 µF</text>
+<path class="sw" d="M205 1140v6M195 1146h20M199 1151h12M203 1156h4"/>
+<circle class="sym" cx="282" cy="1060" r="3.5"/>
+<polyline class="sw" points="282,1060 282,1094"/>
+<path class="sw" d="M270 1094h24M270 1102h24"/>
+<polyline class="sw" points="282,1102 282,1140"/>
+<text class="sl" x="292" y="1122" text-anchor="start">C3 4.7 µF</text>
+<path class="sw" d="M282 1140v6M272 1146h20M276 1151h12M280 1156h4"/>
+<rect class="rs" x="340" y="1034" width="110" height="52" rx="2"/>
+<text class="sl" x="395" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
+<text class="sl" x="346" y="1064" text-anchor="start">1 +Vin</text>
+<text class="sl" x="444" y="1064" text-anchor="end">+Vout 3</text>
+<text class="sl" x="395" y="1081" text-anchor="middle">2 GND</text>
+<polyline class="sw" points="395,1086 395,1140"/>
+<path class="sw" d="M395 1140v6M385 1146h20M389 1151h12M393 1156h4"/>
+<polyline class="sw" points="450,1060 500,1060"/>
+<circle class="sym" cx="472" cy="1060" r="3.5"/>
+<polyline class="sw" points="472,1060 472,1094"/>
+<path class="sw" d="M460 1094h24M460 1102h24"/>
+<polyline class="sw" points="472,1102 472,1140"/>
+<text class="sl" x="463" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="482" y="1122" text-anchor="start">C2 47 µF</text>
+<path class="sw" d="M472 1140v6M462 1146h20M466 1151h12M470 1156h4"/>
+<polyline class="sw" points="504,1058 533,1044"/>
+<circle class="term" cx="503" cy="1060" r="3.5"/>
+<circle class="term" cx="537" cy="1060" r="3.5"/>
+<text class="sl" x="520" y="1036" text-anchor="middle">SW1</text>
+<text class="sl" x="503" y="1078" text-anchor="middle">1</text>
+<text class="sl" x="540" y="1078" text-anchor="middle">2, 3</text>
+<polyline class="sw" points="541,1060 634,1060"/>
+<path class="sym" d="M580 1051v18l16 -9z"/>
+<path class="sw" d="M591 1054v-4h6v20h6v-4"/>
+<text class="sl" x="592" y="1042" text-anchor="middle">D4 1N5819</text>
 <circle class="term" cx="640" cy="1060" r="6"/>
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>
 </svg>
-</div><div><p>U1 is a switching step-down regulator that makes 5 V from Red. It is over 90% efficient, so it needs no heatsink.</p><p>L1, C1 and C3 keep its switching current off the keypad bus. C2 helps with the ESP32's Wi-Fi current peaks.</p><p>D4 stops USB power on the ESP32 board from feeding back through U1 into the panel's Red. It drops the output to about 4.7 V, which suits the 5V pin of a board with its own 3.3 V regulator.</p></div></div>
+</div><div><p>U1 is a switching step-down regulator that makes 5 V from Red. It is over 90% efficient, so it needs no heatsink.</p><p>L1, C1 and C3 keep its switching current off the keypad bus. C2 helps with the ESP32's Wi-Fi current peaks.</p><p>SW1 cuts the 5 V to the ESP32, so that a USB cable can be connected safely. It is drawn open (off).</p><p>D4 stops USB power on the ESP32 board from feeding back through U1 into the panel's Red. It drops the output to about 4.7 V, which suits the 5V pin of a board with its own 3.3 V regulator.</p></div></div>
 
 <h2 id="protection">Protection</h2>
 <ul>
@@ -778,7 +807,8 @@ standoff is above the 14.5 V Red can reach while the panel charges its battery. 
 negative surges to about a volt.</li>
 <li><b>R4 and R5</b> limit what reaches the bases of Q4 and Q2 to microamps.</li>
 <li><b>D2</b> also protects U1, whose input is rated to 36 V.</li>
-<li><b>D4 (1N5819)</b> keeps USB power out of the panel's Red when the panel is off.</li>
+<li><b>SW1</b> keeps this board's 5 V out of the computer's USB port.</li>
+<li><b>D4 (1N5819)</b> keeps USB power out of the panel's Red, even if SW1 is left on.</li>
 <li><b>There is no reverse-polarity protection.</b> With Red and Black swapped, D2 conducts and shorts the panel's keypad
 supply, so check the wiring with a meter first.</li>
 </ul>
@@ -1170,7 +1200,7 @@ transistor is its flat face.</p>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="600,162 600,196"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="566,162 566,434"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="566,366 702,366 702,434"><title>GND</title></polyline>
-<polyline class="wire" data-net="GND" style="stroke:#222222" points="702,298 702,366"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="600,332 600,366"><title>GND</title></polyline>
 <polyline class="wire" data-net="RED" style="stroke:#c1121f" points="90,230 498,230 498,332"><title>RED</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="90,298 192,298"><title>GRN</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="158,298 158,366 192,366"><title>GRN</title></polyline>
@@ -1186,8 +1216,10 @@ transistor is its flat face.</p>
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="396,332 430,332 430,502 804,502 804,230 838,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="770,230 804,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="V12F" style="stroke:#e0559a" points="532,332 532,468 668,468 668,434"><title>V12F</title></polyline>
-<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="736,434 770,434 770,298 736,298"><title>V5</title></polyline>
-<polyline class="wire" data-net="V5O" style="stroke:#8a1a8a" points="838,264 838,332"><title>V5O</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="736,434 736,332 634,332"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="702,332 702,298"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5S" style="stroke:#5b3fc4" points="736,298 770,298 770,366"><title>V5S</title></polyline>
+<polyline class="wire" data-net="V5O" style="stroke:#b0268c" points="838,264 838,366"><title>V5O</title></polyline>
 <g>
 <g><title>J1 ECP bus</title>
 <rect class="blk" x="25.4" y="60.0" width="79.9" height="272.0" rx="3"/>
@@ -1288,13 +1320,16 @@ transistor is its flat face.</p>
 <rect class="smd" x="662.9" y="423.1" width="44.2" height="21.8" rx="2"/>
 </g>
 <g><title>C2 47 µF</title>
-<circle class="cap" cx="719.0" cy="298.0" r="42.2"/>
-<text class="pl" x="748" y="290" text-anchor="middle">+</text>
+<circle class="cap" cx="617.0" cy="332.0" r="42.2"/>
+<text class="pl" x="646" y="324" text-anchor="middle">+</text>
+</g>
+<g><title>SW1 5V</title>
+<rect class="slide" x="668.0" y="264.0" width="136.0" height="68.0" rx="2"/>
 </g>
 <g><title>D4 1N5819</title>
-<line class="lead" x1="838" y1="332" x2="770" y2="332"/>
-<circle class="tvs" cx="838" cy="332" r="18.0"/>
-<path class="band" d="M824 342h28"/>
+<line class="lead" x1="838" y1="366" x2="770" y2="366"/>
+<circle class="tvs" cx="838" cy="366" r="18.0"/>
+<path class="band" d="M824 376h28"/>
 </g>
 </g>
 <circle class="pad" data-net="YEL" cx="90" cy="94" r="4.2"><title>J1.YEL · YEL</title></circle>
@@ -1367,7 +1402,7 @@ transistor is its flat face.</p>
 <text class="pm" x="613" y="221" text-anchor="middle">B</text>
 <circle class="pad" data-net="Q3C" cx="634" cy="264" r="4.2"><title>Q3.C · Q3C</title></circle>
 <text class="pm" x="613" y="255" text-anchor="middle">C</text>
-<text class="pl" x="641" y="298" text-anchor="middle">Q3 2N3904</text>
+<text class="pl" x="670" y="261" text-anchor="start">Q3 2N3904</text>
 <circle class="pad" data-net="Q3B" cx="668" cy="230" r="4.2"><title>R3.1 · Q3B</title></circle>
 <circle class="pad" data-net="TX" cx="668" cy="196" r="4.2"><title>R3.2 · TX</title></circle>
 <text class="pl" x="687" y="244" text-anchor="start">R3 10k</text>
@@ -1406,13 +1441,19 @@ transistor is its flat face.</p>
 <circle class="pad" data-net="V12F" cx="668" cy="434" r="4.2"><title>C3.1 · V12F</title></circle>
 <circle class="pad" data-net="GND" cx="702" cy="434" r="4.2"><title>C3.2 · GND</title></circle>
 <text class="pl" x="685" y="460" text-anchor="middle">C3 4.7 µF</text>
-<circle class="pad" data-net="V5" cx="736" cy="298" r="4.2"><title>C2.+ · V5</title></circle>
-<circle class="pad" data-net="GND" cx="702" cy="298" r="4.2"><title>C2.- · GND</title></circle>
-<text class="pl" x="719" y="352" text-anchor="middle">C2 47 µF</text>
-<circle class="pad" data-net="V5O" cx="838" cy="332" r="4.2"><title>D4.K · V5O</title></circle>
-<circle class="pad" data-net="V5" cx="770" cy="332" r="4.2"><title>D4.A · V5</title></circle>
-<text class="pl" x="862" y="363" text-anchor="middle">D4 1N5819</text>
+<circle class="pad" data-net="V5" cx="634" cy="332" r="4.2"><title>C2.+ · V5</title></circle>
+<circle class="pad" data-net="GND" cx="600" cy="332" r="4.2"><title>C2.- · GND</title></circle>
+<text class="pl" x="617" y="318" text-anchor="middle">C2 47 µF</text>
+<circle class="pad" data-net="V5" cx="702" cy="298" r="4.2"><title>SW1.1 · V5</title></circle>
+<circle class="pad" data-net="V5S" cx="736" cy="298" r="4.2"><title>SW1.2 · V5S</title></circle>
+<circle class="pad" data-net="V5S" cx="770" cy="298" r="4.2"><title>SW1.3 · V5S</title></circle>
+<text class="pl" x="736" y="283" text-anchor="middle">SW1 5V</text>
+<circle class="pad" data-net="V5O" cx="838" cy="366" r="4.2"><title>D4.K · V5O</title></circle>
+<circle class="pad" data-net="V5S" cx="770" cy="366" r="4.2"><title>D4.A · V5S</title></circle>
+<text class="pl" x="862" y="397" text-anchor="middle">D4 1N5819</text>
 <text class="pm" x="702" y="480" text-anchor="middle">marked face this side</text>
+<text class="pm" x="685" y="325" text-anchor="middle">ON</text>
+<text class="pm" x="787" y="325" text-anchor="middle">OFF</text>
 <text class="pl" x="63" y="45" text-anchor="middle">J1</text>
 <text class="pl" x="838" y="34" text-anchor="middle">J2 to ESP32</text>
 </svg>
@@ -1890,13 +1931,16 @@ transistor is its flat face.</p>
 <rect class="smd" x="266.9" y="423.1" width="44.2" height="21.8" rx="2"/>
 </g>
 <g><title>C2 47 µF</title>
-<circle class="cap" cx="255.0" cy="298.0" r="42.2"/>
-<text class="pl" x="226" y="290" text-anchor="middle">+</text>
+<circle class="cap" cx="357.0" cy="332.0" r="42.2"/>
+<text class="pl" x="328" y="324" text-anchor="middle">+</text>
+</g>
+<g><title>SW1 5V</title>
+<rect class="slide" x="170.0" y="264.0" width="136.0" height="68.0" rx="2"/>
 </g>
 <g><title>D4 1N5819</title>
-<line class="lead" x1="136" y1="332" x2="204" y2="332"/>
-<circle class="tvs" cx="136" cy="332" r="18.0"/>
-<path class="band" d="M122 342h28"/>
+<line class="lead" x1="136" y1="366" x2="204" y2="366"/>
+<circle class="tvs" cx="136" cy="366" r="18.0"/>
+<path class="band" d="M122 376h28"/>
 </g>
 </g>
 <polyline class="wire" data-net="YEL" style="stroke:#c99400" points="884,94 782,94"><title>YEL</title></polyline>
@@ -1907,7 +1951,7 @@ transistor is its flat face.</p>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="374,162 374,196"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="408,162 408,434"><title>GND</title></polyline>
 <polyline class="wire" data-net="GND" style="stroke:#222222" points="408,366 272,366 272,434"><title>GND</title></polyline>
-<polyline class="wire" data-net="GND" style="stroke:#222222" points="272,298 272,366"><title>GND</title></polyline>
+<polyline class="wire" data-net="GND" style="stroke:#222222" points="374,332 374,366"><title>GND</title></polyline>
 <polyline class="wire" data-net="RED" style="stroke:#c1121f" points="884,230 476,230 476,332"><title>RED</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="884,298 782,298"><title>GRN</title></polyline>
 <polyline class="wire" data-net="GRN" style="stroke:#178a35" points="816,298 816,366 782,366"><title>GRN</title></polyline>
@@ -1923,8 +1967,10 @@ transistor is its flat face.</p>
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="578,332 544,332 544,502 170,502 170,230 136,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="MON" style="stroke:#0f9aa8" points="204,230 170,230"><title>MON</title></polyline>
 <polyline class="wire" data-net="V12F" style="stroke:#e0559a" points="442,332 442,468 306,468 306,434"><title>V12F</title></polyline>
-<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="238,434 204,434 204,298 238,298"><title>V5</title></polyline>
-<polyline class="wire" data-net="V5O" style="stroke:#8a1a8a" points="136,264 136,332"><title>V5O</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="238,434 238,332 340,332"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5" style="stroke:#8a1a8a" points="272,332 272,298"><title>V5</title></polyline>
+<polyline class="wire" data-net="V5S" style="stroke:#5b3fc4" points="238,298 204,298 204,366"><title>V5S</title></polyline>
+<polyline class="wire" data-net="V5O" style="stroke:#b0268c" points="136,264 136,366"><title>V5O</title></polyline>
 <circle class="pad" data-net="YEL" cx="884" cy="94" r="4.2"><title>J1.YEL · YEL</title></circle>
 <text class="pw" x="921" y="98" text-anchor="middle">YEL</text>
 <circle class="pad" data-net="GND" cx="884" cy="162" r="4.2"><title>J1.BLK · GND</title></circle>
@@ -2019,18 +2065,22 @@ transistor is its flat face.</p>
 <circle class="pad" data-net="V12F" cx="306" cy="434" r="4.2"><title>C3.1 · V12F</title></circle>
 <circle class="pad" data-net="GND" cx="272" cy="434" r="4.2"><title>C3.2 · GND</title></circle>
 <text class="pm" x="289" y="425" text-anchor="middle">C3</text>
-<circle class="pad" data-net="V5" cx="238" cy="298" r="4.2"><title>C2.+ · V5</title></circle>
-<circle class="pad" data-net="GND" cx="272" cy="298" r="4.2"><title>C2.- · GND</title></circle>
-<text class="pm" x="255" y="289" text-anchor="middle">C2</text>
-<circle class="pad" data-net="V5O" cx="136" cy="332" r="4.2"><title>D4.K · V5O</title></circle>
-<circle class="pad" data-net="V5" cx="204" cy="332" r="4.2"><title>D4.A · V5</title></circle>
-<text class="pm" x="170" y="323" text-anchor="middle">D4</text>
+<circle class="pad" data-net="V5" cx="340" cy="332" r="4.2"><title>C2.+ · V5</title></circle>
+<circle class="pad" data-net="GND" cx="374" cy="332" r="4.2"><title>C2.- · GND</title></circle>
+<text class="pm" x="357" y="323" text-anchor="middle">C2</text>
+<circle class="pad" data-net="V5" cx="272" cy="298" r="4.2"><title>SW1.1 · V5</title></circle>
+<circle class="pad" data-net="V5S" cx="238" cy="298" r="4.2"><title>SW1.2 · V5S</title></circle>
+<circle class="pad" data-net="V5S" cx="204" cy="298" r="4.2"><title>SW1.3 · V5S</title></circle>
+<text class="pm" x="238" y="289" text-anchor="middle">SW1</text>
+<circle class="pad" data-net="V5O" cx="136" cy="366" r="4.2"><title>D4.K · V5O</title></circle>
+<circle class="pad" data-net="V5S" cx="204" cy="366" r="4.2"><title>D4.A · V5S</title></circle>
+<text class="pm" x="170" y="357" text-anchor="middle">D4</text>
 <text class="pl" x="911" y="45" text-anchor="middle">J1</text>
 <text class="pl" x="136" y="34" text-anchor="middle">J2 to ESP32</text>
 </svg>
 </div>
 <figcaption>Underside, mirrored left to right to match the board turned over: J1 is now on the right.</figcaption></figure>
-<div class="chips"><button class="chip" data-net="YEL"><span style="background:#c99400"></span>YEL</button><button class="chip" data-net="RED"><span style="background:#c1121f"></span>RED</button><button class="chip" data-net="GRN"><span style="background:#178a35"></span>GRN</button><button class="chip" data-net="GND"><span style="background:#222222"></span>GND</button><button class="chip" data-net="V33"><span style="background:#d06a00"></span>V33</button><button class="chip" data-net="RX"><span style="background:#0b6fc2"></span>RX</button><button class="chip" data-net="MON"><span style="background:#0f9aa8"></span>MON</button><button class="chip" data-net="TX"><span style="background:#7a3fb0"></span>TX</button><button class="chip" data-net="Q4B"><span style="background:#777"></span>Q4B</button><button class="chip" data-net="Q2B"><span style="background:#777"></span>Q2B</button><button class="chip" data-net="Q3B"><span style="background:#777"></span>Q3B</button><button class="chip" data-net="Q3C"><span style="background:#777"></span>Q3C</button><button class="chip" data-net="Q1B"><span style="background:#777"></span>Q1B</button><button class="chip" data-net="Q1C"><span style="background:#777"></span>Q1C</button><button class="chip" data-net="V12F"><span style="background:#e0559a"></span>V12F</button><button class="chip" data-net="V5"><span style="background:#8a1a8a"></span>V5</button><button class="chip" data-net="V5O"><span style="background:#8a1a8a"></span>V5O</button></div>
+<div class="chips"><button class="chip" data-net="YEL"><span style="background:#c99400"></span>YEL</button><button class="chip" data-net="RED"><span style="background:#c1121f"></span>RED</button><button class="chip" data-net="GRN"><span style="background:#178a35"></span>GRN</button><button class="chip" data-net="GND"><span style="background:#222222"></span>GND</button><button class="chip" data-net="V33"><span style="background:#d06a00"></span>V33</button><button class="chip" data-net="RX"><span style="background:#0b6fc2"></span>RX</button><button class="chip" data-net="MON"><span style="background:#0f9aa8"></span>MON</button><button class="chip" data-net="TX"><span style="background:#7a3fb0"></span>TX</button><button class="chip" data-net="Q4B"><span style="background:#777"></span>Q4B</button><button class="chip" data-net="Q2B"><span style="background:#777"></span>Q2B</button><button class="chip" data-net="Q3B"><span style="background:#777"></span>Q3B</button><button class="chip" data-net="Q3C"><span style="background:#777"></span>Q3C</button><button class="chip" data-net="Q1B"><span style="background:#777"></span>Q1B</button><button class="chip" data-net="Q1C"><span style="background:#777"></span>Q1C</button><button class="chip" data-net="V12F"><span style="background:#e0559a"></span>V12F</button><button class="chip" data-net="V5"><span style="background:#8a1a8a"></span>V5</button><button class="chip" data-net="V5S"><span style="background:#5b3fc4"></span>V5S</button><button class="chip" data-net="V5O"><span style="background:#b0268c"></span>V5O</button></div>
 
 <h2 id="parts">Parts</h2>
 <p>The same list is in <code>bom.csv</code>.</p>
@@ -2049,16 +2099,17 @@ transistor is its flat face.</p>
 <tr><td>L1</td><td>7447462100<br><span class=mute>Wurth Elektronik</span><br><span class=mute>Mouser 710-7447462100</span></td><td>Inductor 10 uH 2.5 A, radial, 6 mm, 2.5 mm leads</td><td>1</td><td>Any 10 uH radial inductor of about this size rated 1 A or more should do.</td></tr>
 <tr><td>C1, C2</td><td>EEU-FR1H470<br><span class=mute>Panasonic</span></td><td>Capacitor 47 uF 50 V low-ESR electrolytic, radial, 6.3 x 11.2 mm, 2.5 mm leads</td><td>2</td><td>Polarized. The EEU-FR1H470B version has 5 mm leads.</td></tr>
 <tr><td>C3</td><td>CL31B475KBHNNNE<br><span class=mute>Samsung Electro-Mechanics</span></td><td>Capacitor 4.7 uF 50 V X7R ceramic, 1206 SMD</td><td>1</td><td>Solder on the underside, across U1&#x27;s pins 1 and 2. Alternate: TDK C3216X7R1H475K160AC.</td></tr>
+<tr><td>SW1</td><td>TS01CQE<br><span class=mute>C&amp;K</span></td><td>Slide switch, SPDT on-on, 3 A 28 V DC, 0.1 in PC pins, vertical, 10.2 x 5.1 mm</td><td>1</td><td>Any SPDT slide switch with 0.1 in pins rated 1 A or more fits electrically: check its body size. Or a 2-pin 2.54 mm header with a jumper cap.</td></tr>
 <tr><td>D4</td><td>1N5819<br><span class=mute>(any: onsemi, Vishay, Diodes Inc.)</span></td><td>Schottky diode 40 V 1 A, DO-41</td><td>1</td><td>Mount upright, band toward J2&#x27;s 5V.</td></tr>
 <tr><td>J1</td><td>1729144<br><span class=mute>Phoenix Contact</span></td><td>Terminal block, 4-pos, 5.08 mm pitch</td><td>1</td><td></td></tr>
 <tr><td>J2</td><td>61300611121<br><span class=mute>Wurth Elektronik</span></td><td>Header, 1x6, 2.54 mm, straight</td><td>1</td><td>Any 1x6 2.54 mm male header works.</td></tr>
 <tr><td>Board</td><td></td><td>Perf board, 2.54 mm pitch, individual pads, at least 24 x 15 holes</td><td>1</td><td>Pad-per-hole only: stripboard would short the layout.</td></tr></tbody></table></div>
 
 <h2 id="build">Build order</h2>
-<ol class="steps"><li><input type=checkbox data-k="b0" aria-label="done"><div><b>Cut the board.</b> Cut a pad-per-hole board to 24 × 15 holes (about 61 × 38 mm). Don&#x27;t use stripboard: its strips would short the layout.</div></li><li><input type=checkbox data-k="b1" aria-label="done"><div><b>Bare wires.</b> Solder the runs on the underside from the wiring list below, using the underside view. Use 22 AWG or heavier for RED, V12F, V5, V5O and GND. Adjacent runs are 0.1 in apart, so check each one for bridges as you go.</div></li><li><input type=checkbox data-k="b2" aria-label="done"><div><b>C3.</b> Solder this 1206 capacitor on the underside, across U1&#x27;s pin 1 and 2 pads (17,11 and 18,11). Leave the holes open for U1&#x27;s pins.</div></li><li><input type=checkbox data-k="b3" aria-label="done"><div><b>Horizontal resistors.</b> R1, R4, R5, R8 and R9 lie flat. R12 (1 W) also lies flat, about 2 mm off the board so it can cool.</div></li><li><input type=checkbox data-k="b4" aria-label="done"><div><b>Upright resistors.</b> R3, R6, R7, R10, R11 and R13 stand with the body over the circled pad.</div></li><li><input type=checkbox data-k="b5" aria-label="done"><div><b>Transistors.</b> The thick black bar marks the flat face. Facing it with the legs down, a 2N3904 or 2N3906 reads E-B-C from left to right: check your parts&#x27; datasheets. Q1 is the 2N3906. Q1 and Q3 face the opposite way to Q2 and Q4.</div></li><li><input type=checkbox data-k="b6" aria-label="done"><div><b>Diodes.</b> D1, D2 and D3 stand on the banded (cathode) end, on the Yellow, Red or Green pad. The long lead goes to the Black run in row 3. Sleeve D3&#x27;s lead, which passes over other parts&#x27; pads. D4 stands on its banded end at 22,8, and its long lead goes to 20,8.</div></li><li><input type=checkbox data-k="b7" aria-label="done"><div><b>U1.</b> Its marked face goes towards row 14, so that pin 1 is on the J1 side. Turned round, the 12 V input and the 5 V output swap, so check pin 1 against the marking before soldering.</div></li><li><input type=checkbox data-k="b8" aria-label="done"><div><b>L1, C1 and C2.</b> L1 goes in either way round. C1&#x27;s + lead goes in column 13 and C2&#x27;s in column 19: the stripe on the case marks the - lead.</div></li><li><input type=checkbox data-k="b9" aria-label="done"><div><b>Connectors.</b> J1 with its wire entries facing off the left edge, then J2.</div></li></ol>
+<ol class="steps"><li><input type=checkbox data-k="b0" aria-label="done"><div><b>Cut the board.</b> Cut a pad-per-hole board to 24 × 15 holes (about 61 × 38 mm). Don&#x27;t use stripboard: its strips would short the layout.</div></li><li><input type=checkbox data-k="b1" aria-label="done"><div><b>Bare wires.</b> Solder the runs on the underside from the wiring list below, using the underside view. Use 22 AWG or heavier for RED, V12F, V5, V5S, V5O and GND. Adjacent runs are 0.1 in apart, so check each one for bridges as you go.</div></li><li><input type=checkbox data-k="b2" aria-label="done"><div><b>C3.</b> Solder this 1206 capacitor on the underside, across U1&#x27;s pin 1 and 2 pads (17,11 and 18,11). Leave the holes open for U1&#x27;s pins.</div></li><li><input type=checkbox data-k="b3" aria-label="done"><div><b>Horizontal resistors.</b> R1, R4, R5, R8 and R9 lie flat. R12 (1 W) also lies flat, about 2 mm off the board so it can cool.</div></li><li><input type=checkbox data-k="b4" aria-label="done"><div><b>Upright resistors.</b> R3, R6, R7, R10, R11 and R13 stand with the body over the circled pad.</div></li><li><input type=checkbox data-k="b5" aria-label="done"><div><b>Transistors.</b> The thick black bar marks the flat face. Facing it with the legs down, a 2N3904 or 2N3906 reads E-B-C from left to right: check your parts&#x27; datasheets. Q1 is the 2N3906. Q1 and Q3 face the opposite way to Q2 and Q4.</div></li><li><input type=checkbox data-k="b6" aria-label="done"><div><b>Diodes.</b> D1, D2 and D3 stand on the banded (cathode) end, on the Yellow, Red or Green pad. The long lead goes to the Black run in row 3. Sleeve D3&#x27;s lead, which passes over other parts&#x27; pads. D4 stands on its banded end at 22,9, and its long lead goes to 20,9.</div></li><li><input type=checkbox data-k="b7" aria-label="done"><div><b>U1.</b> Its marked face goes towards row 14, so that pin 1 is on the J1 side. Turned round, the 12 V input and the 5 V output swap, so check pin 1 against the marking before soldering.</div></li><li><input type=checkbox data-k="b8" aria-label="done"><div><b>L1, C1 and C2.</b> L1 goes in either way round. C1&#x27;s + lead goes in column 13 and C2&#x27;s in column 16: the stripe on the case marks the - lead.</div></li><li><input type=checkbox data-k="b9" aria-label="done"><div><b>SW1.</b> Its three pins go in row 7, columns 18 to 20, either way round. Slid towards J1 it is on. Mark ON and OFF beside it. Without a switch, fit a 2-pin header at 18,7 and 19,7: jumper on is ON.</div></li><li><input type=checkbox data-k="b10" aria-label="done"><div><b>Connectors.</b> J1 with its wire entries facing off the left edge, then J2.</div></li></ol>
 
 <h2 id="wiring">Wiring list</h2>
-<p>26 bare runs, grouped by net. Coordinates are column,row on the component side, and the route lists the corners. Tap a
+<p>28 bare runs, grouped by net. Coordinates are column,row on the component side, and the route lists the corners. Tap a
 row to highlight that net on the board. <span id="wcount" class="mute"></span> <button id="reset">Clear all ticks</button></p>
 <div class="scroll"><table id="wires"><thead><tr><th></th><th>Net</th><th>From</th><th>To</th><th>Route</th></tr></thead>
 <tbody><tr data-net="YEL"><td><input type=checkbox data-k="w0" aria-label="done"></td><td>YEL</td><td>J1.YEL</td><td>R4.1</td><td><code>0,1 → 3,1</code></td></tr>
@@ -2069,7 +2120,7 @@ row to highlight that net on the board. <span id="wcount" class="mute"></span> <
 <tr data-net="GND"><td><input type=checkbox data-k="w5" aria-label="done"></td><td>GND</td><td>GND run at 15,3</td><td>R11.2</td><td><code>15,3 → 15,4</code></td></tr>
 <tr data-net="GND"><td><input type=checkbox data-k="w6" aria-label="done"></td><td>GND</td><td>GND run at 14,3</td><td>C1.-</td><td><code>14,3 → 14,11</code></td></tr>
 <tr data-net="GND"><td><input type=checkbox data-k="w7" aria-label="done"></td><td>GND</td><td>GND run at 14,9</td><td>U1.GND</td><td><code>14,9 → 18,9 → 18,11</code></td></tr>
-<tr data-net="GND"><td><input type=checkbox data-k="w8" aria-label="done"></td><td>GND</td><td>C2.-</td><td>GND run at 18,9</td><td><code>18,7 → 18,9</code></td></tr>
+<tr data-net="GND"><td><input type=checkbox data-k="w8" aria-label="done"></td><td>GND</td><td>C2.-</td><td>GND run at 15,9</td><td><code>15,8 → 15,9</code></td></tr>
 <tr data-net="RED"><td><input type=checkbox data-k="w9" aria-label="done"></td><td>RED</td><td>J1.RED</td><td>L1.1</td><td><code>0,5 → 12,5 → 12,8</code></td></tr>
 <tr data-net="GRN"><td><input type=checkbox data-k="w10" aria-label="done"></td><td>GRN</td><td>J1.GRN</td><td>R12.1</td><td><code>0,7 → 3,7</code></td></tr>
 <tr data-net="GRN"><td><input type=checkbox data-k="w11" aria-label="done"></td><td>GRN</td><td>D3.K</td><td>R5.1</td><td><code>2,7 → 2,9 → 3,9</code></td></tr>
@@ -2085,8 +2136,10 @@ row to highlight that net on the board. <span id="wcount" class="mute"></span> <
 <tr data-net="MON"><td><input type=checkbox data-k="w21" aria-label="done"></td><td>MON</td><td>Q2.C</td><td>J2.MON</td><td><code>9,8 → 10,8 → 10,13 → 21,13 → 21,5 → 22,5</code></td></tr>
 <tr data-net="MON"><td><input type=checkbox data-k="w22" aria-label="done"></td><td>MON</td><td>R9.2</td><td>MON run at 21,5</td><td><code>20,5 → 21,5</code></td></tr>
 <tr data-net="V12F"><td><input type=checkbox data-k="w23" aria-label="done"></td><td>V12F</td><td>L1.2</td><td>U1.VIN</td><td><code>13,8 → 13,12 → 17,12 → 17,11</code></td></tr>
-<tr data-net="V5"><td><input type=checkbox data-k="w24" aria-label="done"></td><td>V5</td><td>U1.VOUT</td><td>C2.+</td><td><code>19,11 → 20,11 → 20,7 → 19,7</code></td></tr>
-<tr data-net="V5O"><td><input type=checkbox data-k="w25" aria-label="done"></td><td>V5O</td><td>J2.5V</td><td>D4.K</td><td><code>22,6 → 22,8</code></td></tr></tbody></table></div>
+<tr data-net="V5"><td><input type=checkbox data-k="w24" aria-label="done"></td><td>V5</td><td>U1.VOUT</td><td>C2.+</td><td><code>19,11 → 19,8 → 16,8</code></td></tr>
+<tr data-net="V5"><td><input type=checkbox data-k="w25" aria-label="done"></td><td>V5</td><td>V5 run at 18,8</td><td>SW1.1</td><td><code>18,8 → 18,7</code></td></tr>
+<tr data-net="V5S"><td><input type=checkbox data-k="w26" aria-label="done"></td><td>V5S</td><td>SW1.2</td><td>D4.A</td><td><code>19,7 → 20,7 → 20,9</code></td></tr>
+<tr data-net="V5O"><td><input type=checkbox data-k="w27" aria-label="done"></td><td>V5O</td><td>J2.5V</td><td>D4.K</td><td><code>22,6 → 22,9</code></td></tr></tbody></table></div>
 
 <h2 id="pins">Connections</h2>
 <div class="scroll"><table><thead><tr><th>Terminal</th><th>Goes to</th></tr></thead><tbody>
@@ -2109,8 +2162,23 @@ panel's backup battery in a power cut, which keeps the ESP32 up but shortens the
 affect how it boots.</li>
 </ul>
 
+<h3 id="usb">Connecting USB</h3>
+<ol><li>Slide SW1 to OFF. The ESP32 stops.</li><li>Plug in USB. The ESP32 restarts on USB power, and can stay on the bus.</li>
+<li>When finished, unplug USB, then slide SW1 to ON.</li></ol>
+<p><b>USB also joins the panel's ground to the computer's</b>, and SW1 doesn't change that:</p>
+<ul><li>A laptop running on its battery, with nothing else grounded plugged into it, is the safest choice.</li>
+<li>Before using a grounded computer, measure AC and DC volts between the panel's Black and the metal shell of the computer's USB
+connector. If either is more than about 1 V, use a laptop on battery instead.</li>
+<li>Don't leave USB connected permanently, or during a thunderstorm. For a permanent USB connection, use the
+<a href="../isolated/isolated_board.html">isolated board</a>.</li>
+<li>Updating over Wi-Fi avoids all of this.</li></ul>
+<p>If your ESP32 board has a diode between its USB port and its 5V pin, as Espressif's DevKitC boards do, SW1 can stay on. To check,
+disconnect everything from the ESP32 board and set a multimeter to diode mode. Put the red probe on the USB connector's 5 V (VBUS)
+contact and the black probe on the 5V pin, then swap them. About 0.2 to 0.4 V one way and open the other means there is a diode. Near zero
+both ways means there isn't. If the result isn't clear, use SW1.</p>
+
 <h2 id="bringup">Bring-up</h2>
-<ol class="steps"><li><input type=checkbox data-k="t0" aria-label="done"><div><b>No shorts.</b> With nothing connected, none of RED, 3V3 and 5V should read as a short to GND.</div></li><li><input type=checkbox data-k="t1" aria-label="done"><div><b>5 V supply.</b> With nothing on J2, check the polarity of Red and Black with a meter, then connect them. J2 5V should read about 4.7 to 5.0 V, and Green should stay at 0 V. Don&#x27;t go on until this is right.</div></li><li><input type=checkbox data-k="t2" aria-label="done"><div><b>Logic side.</b> Disconnect Red, connect only 5V, GND and 3V3 to the ESP32 board, then reconnect Red. The ESP32 should start. RX and MON should read about 3.3 V, and TX 0 V.</div></li><li><input type=checkbox data-k="t3" aria-label="done"><div><b>Transmit and monitor.</b> With the panel&#x27;s Green not connected, touch TX to 3V3. Green should rise to nearly 12 V, and MON should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t4" aria-label="done"><div><b>Receive.</b> With the panel&#x27;s Yellow not connected, touch J1 YEL to RED. RX should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t5" aria-label="done"><div><b>On the bus.</b> Power off, connect everything, and check that keypad messages appear in the log.</div></li><li><input type=checkbox data-k="t6" aria-label="done"><div><b>Restart.</b> Restart the ESP32 while it is on the bus, and check that the panel&#x27;s other keypads are undisturbed.</div></li></ol>
+<ol class="steps"><li><input type=checkbox data-k="t0" aria-label="done"><div><b>No shorts.</b> With nothing connected, none of RED, 3V3 and 5V should read as a short to GND.</div></li><li><input type=checkbox data-k="t1" aria-label="done"><div><b>5 V supply.</b> With nothing on J2, check the polarity of Red and Black with a meter, then connect them. With SW1 on, J2 5V should read about 4.7 to 5.0 V, and Green should stay at 0 V. Don&#x27;t go on until this is right.</div></li><li><input type=checkbox data-k="t2" aria-label="done"><div><b>SW1.</b> Slide it to OFF. J2 5V should fall to about 0 V. If ON and OFF are the other way round, mark them to match.</div></li><li><input type=checkbox data-k="t3" aria-label="done"><div><b>Logic side.</b> Disconnect Red, connect only 5V, GND and 3V3 to the ESP32 board, slide SW1 to ON, then reconnect Red. The ESP32 should start. RX and MON should read about 3.3 V, and TX 0 V.</div></li><li><input type=checkbox data-k="t4" aria-label="done"><div><b>Transmit and monitor.</b> With the panel&#x27;s Green not connected, touch TX to 3V3. Green should rise to nearly 12 V, and MON should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t5" aria-label="done"><div><b>Receive.</b> With the panel&#x27;s Yellow not connected, touch J1 YEL to RED. RX should drop to about 0.1 V.</div></li><li><input type=checkbox data-k="t6" aria-label="done"><div><b>On the bus.</b> Power off, connect everything, and check that keypad messages appear in the log.</div></li><li><input type=checkbox data-k="t7" aria-label="done"><div><b>Restart.</b> Restart the ESP32 while it is on the bus, and check that the panel&#x27;s other keypads are undisturbed.</div></li></ol>
 
 <h2 id="firmware">Firmware</h2>
 <pre><code>vista_alarm_panel:
@@ -2119,7 +2187,7 @@ affect how it boots.</li>
 <p>Both default to <code>true</code>, which won't work with this board.</p>
 </main>
 <script>
-const NET={"YEL": {"info": "Yellow: data from the panel, 0 / 12 V.", "pins": ["D1.K", "J1.YEL", "R4.1"]}, "RED": {"info": "Red: panel +12 V (11 to 14.5 V). Feeds Q1's emitter and R10.", "pins": ["D2.K", "J1.RED", "L1.1", "Q1.E", "R10.2"]}, "GRN": {"info": "Green: data to the panel. Q1 drives it through R12; Q2 watches it through R5.", "pins": ["D3.K", "J1.GRN", "R12.1", "R5.1"]}, "GND": {"info": "Black: panel ground, shared with the ESP32.", "pins": ["C1.-", "C2.-", "C3.2", "D1.A", "D2.A", "D3.A", "J1.BLK", "J2.GND", "Q2.E", "Q3.E", "Q4.E", "R11.2", "R13.2", "R6.2", "R7.2", "U1.GND"]}, "V33": {"info": "3.3 V from the ESP32: the pull-ups R8 and R9.", "pins": ["J2.3V3", "R8.2", "R9.1"]}, "RX": {"info": "Yellow, inverted, 0 / 3.3 V: Q4's collector to rx_pin.", "pins": ["J2.RX", "Q4.C", "R8.1"]}, "MON": {"info": "Green, inverted, 0 / 3.3 V: Q2's collector to monitor_pin.", "pins": ["J2.MON", "Q2.C", "R9.2"]}, "TX": {"info": "tx_pin into R3. R13 holds it low while the ESP32 boots.", "pins": ["J2.TX", "R13.1", "R3.2"]}, "Q4B": {"info": "Q4 base (Yellow divider R4 / R6).", "pins": ["Q4.B", "R4.2", "R6.1"]}, "Q2B": {"info": "Q2 base (Green divider R5 / R7).", "pins": ["Q2.B", "R5.2", "R7.1"]}, "Q3B": {"info": "Q3 base (R3 / R11).", "pins": ["Q3.B", "R11.1", "R3.1"]}, "Q3C": {"info": "Q3 collector: pulls Q1's base down through R1.", "pins": ["Q3.C", "R1.2"]}, "Q1B": {"info": "Q1 base (R1 / R10).", "pins": ["Q1.B", "R1.1", "R10.1"]}, "Q1C": {"info": "Q1 collector, into R12.", "pins": ["Q1.C", "R12.2"]}, "V12F": {"info": "Red after L1: U1's filtered 12 V input.", "pins": ["C1.+", "C3.1", "L1.2", "U1.VIN"]}, "V5": {"info": "U1's 5 V output, before D4.", "pins": ["C2.+", "D4.A", "U1.VOUT"]}, "V5O": {"info": "About 4.7 V after D4, to the ESP32 board's 5V pin.", "pins": ["D4.K", "J2.5V"]}},KEY='ecp-simple-powered-board',$=s=>[...document.querySelectorAll(s)],id=s=>document.getElementById(s);
+const NET={"YEL": {"info": "Yellow: data from the panel, 0 / 12 V.", "pins": ["D1.K", "J1.YEL", "R4.1"]}, "RED": {"info": "Red: panel +12 V (11 to 14.5 V). Feeds Q1's emitter and R10.", "pins": ["D2.K", "J1.RED", "L1.1", "Q1.E", "R10.2"]}, "GRN": {"info": "Green: data to the panel. Q1 drives it through R12; Q2 watches it through R5.", "pins": ["D3.K", "J1.GRN", "R12.1", "R5.1"]}, "GND": {"info": "Black: panel ground, shared with the ESP32.", "pins": ["C1.-", "C2.-", "C3.2", "D1.A", "D2.A", "D3.A", "J1.BLK", "J2.GND", "Q2.E", "Q3.E", "Q4.E", "R11.2", "R13.2", "R6.2", "R7.2", "U1.GND"]}, "V33": {"info": "3.3 V from the ESP32: the pull-ups R8 and R9.", "pins": ["J2.3V3", "R8.2", "R9.1"]}, "RX": {"info": "Yellow, inverted, 0 / 3.3 V: Q4's collector to rx_pin.", "pins": ["J2.RX", "Q4.C", "R8.1"]}, "MON": {"info": "Green, inverted, 0 / 3.3 V: Q2's collector to monitor_pin.", "pins": ["J2.MON", "Q2.C", "R9.2"]}, "TX": {"info": "tx_pin into R3. R13 holds it low while the ESP32 boots.", "pins": ["J2.TX", "R13.1", "R3.2"]}, "Q4B": {"info": "Q4 base (Yellow divider R4 / R6).", "pins": ["Q4.B", "R4.2", "R6.1"]}, "Q2B": {"info": "Q2 base (Green divider R5 / R7).", "pins": ["Q2.B", "R5.2", "R7.1"]}, "Q3B": {"info": "Q3 base (R3 / R11).", "pins": ["Q3.B", "R11.1", "R3.1"]}, "Q3C": {"info": "Q3 collector: pulls Q1's base down through R1.", "pins": ["Q3.C", "R1.2"]}, "Q1B": {"info": "Q1 base (R1 / R10).", "pins": ["Q1.B", "R1.1", "R10.1"]}, "Q1C": {"info": "Q1 collector, into R12.", "pins": ["Q1.C", "R12.2"]}, "V12F": {"info": "Red after L1: U1's filtered 12 V input.", "pins": ["C1.+", "C3.1", "L1.2", "U1.VIN"]}, "V5": {"info": "U1's 5 V output, before SW1.", "pins": ["C2.+", "SW1.1", "U1.VOUT"]}, "V5S": {"info": "5 V after SW1, into D4. Off when SW1 is off.", "pins": ["D4.A", "SW1.2", "SW1.3"]}, "V5O": {"info": "About 4.7 V after D4, to the ESP32 board's 5V pin.", "pins": ["D4.K", "J2.5V"]}},KEY='ecp-simple-powered-board',$=s=>[...document.querySelectorAll(s)],id=s=>document.getElementById(s);
 let locked=null;
 function show(n){
   for(const b of $('svg.board')){b.classList.toggle('hlon',!!n);

@@ -9,6 +9,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
@@ -149,42 +150,49 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <path class="sw" d="M150 900v6M140 906h20M144 911h12M148 916h4"/>
 <text class="sl" x="30" y="954" text-anchor="start">J1 Black and J2 GND are the common ground.</text>
 <text class="sh" x="30" y="1000" text-anchor="start">Power: Red to 5 V for the ESP32</text>
-<polyline class="sw" points="106,1060 356,1060"/>
+<polyline class="sw" points="106,1060 340,1060"/>
 <circle class="term" cx="100" cy="1060" r="6"/>
 <text class="st" x="88" y="1064" text-anchor="end">J1 Red</text>
 <path class="sw" style="fill:#fff" d="M130 1060a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>
 <text class="sl" x="160" y="1044" text-anchor="middle">L1 10 µH</text>
-<circle class="sym" cx="215" cy="1060" r="3.5"/>
-<polyline class="sw" points="215,1060 215,1094"/>
-<path class="sw" d="M203 1094h24M203 1102h24"/>
-<polyline class="sw" points="215,1102 215,1140"/>
-<text class="sl" x="206" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="225" y="1122" text-anchor="start">C1 47 µF</text>
-<path class="sw" d="M215 1140v6M205 1146h20M209 1151h12M213 1156h4"/>
-<circle class="sym" cx="300" cy="1060" r="3.5"/>
-<polyline class="sw" points="300,1060 300,1094"/>
-<path class="sw" d="M288 1094h24M288 1102h24"/>
-<polyline class="sw" points="300,1102 300,1140"/>
-<text class="sl" x="310" y="1122" text-anchor="start">C3 4.7 µF</text>
-<path class="sw" d="M300 1140v6M290 1146h20M294 1151h12M298 1156h4"/>
-<rect class="rs" x="356" y="1034" width="110" height="52" rx="2"/>
-<text class="sl" x="411" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
-<text class="sl" x="362" y="1064" text-anchor="start">1 +Vin</text>
-<text class="sl" x="460" y="1064" text-anchor="end">+Vout 3</text>
-<text class="sl" x="411" y="1081" text-anchor="middle">2 GND</text>
-<polyline class="sw" points="411,1086 411,1140"/>
-<path class="sw" d="M411 1140v6M401 1146h20M405 1151h12M409 1156h4"/>
-<polyline class="sw" points="466,1060 634,1060"/>
-<circle class="sym" cx="500" cy="1060" r="3.5"/>
-<polyline class="sw" points="500,1060 500,1094"/>
-<path class="sw" d="M488 1094h24M488 1102h24"/>
-<polyline class="sw" points="500,1102 500,1140"/>
-<text class="sl" x="491" y="1088" text-anchor="middle">+</text>
-<text class="sl" x="510" y="1122" text-anchor="start">C2 47 µF</text>
-<path class="sw" d="M500 1140v6M490 1146h20M494 1151h12M498 1156h4"/>
-<path class="sym" d="M570 1051v18l16 -9z"/>
-<path class="sw" d="M581 1054v-4h6v20h6v-4"/>
-<text class="sl" x="580" y="1042" text-anchor="middle">D4 1N5819</text>
+<circle class="sym" cx="205" cy="1060" r="3.5"/>
+<polyline class="sw" points="205,1060 205,1094"/>
+<path class="sw" d="M193 1094h24M193 1102h24"/>
+<polyline class="sw" points="205,1102 205,1140"/>
+<text class="sl" x="196" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="215" y="1122" text-anchor="start">C1 47 µF</text>
+<path class="sw" d="M205 1140v6M195 1146h20M199 1151h12M203 1156h4"/>
+<circle class="sym" cx="282" cy="1060" r="3.5"/>
+<polyline class="sw" points="282,1060 282,1094"/>
+<path class="sw" d="M270 1094h24M270 1102h24"/>
+<polyline class="sw" points="282,1102 282,1140"/>
+<text class="sl" x="292" y="1122" text-anchor="start">C3 4.7 µF</text>
+<path class="sw" d="M282 1140v6M272 1146h20M276 1151h12M280 1156h4"/>
+<rect class="rs" x="340" y="1034" width="110" height="52" rx="2"/>
+<text class="sl" x="395" y="1026" text-anchor="middle">U1 TSR 2-2450</text>
+<text class="sl" x="346" y="1064" text-anchor="start">1 +Vin</text>
+<text class="sl" x="444" y="1064" text-anchor="end">+Vout 3</text>
+<text class="sl" x="395" y="1081" text-anchor="middle">2 GND</text>
+<polyline class="sw" points="395,1086 395,1140"/>
+<path class="sw" d="M395 1140v6M385 1146h20M389 1151h12M393 1156h4"/>
+<polyline class="sw" points="450,1060 500,1060"/>
+<circle class="sym" cx="472" cy="1060" r="3.5"/>
+<polyline class="sw" points="472,1060 472,1094"/>
+<path class="sw" d="M460 1094h24M460 1102h24"/>
+<polyline class="sw" points="472,1102 472,1140"/>
+<text class="sl" x="463" y="1088" text-anchor="middle">+</text>
+<text class="sl" x="482" y="1122" text-anchor="start">C2 47 µF</text>
+<path class="sw" d="M472 1140v6M462 1146h20M466 1151h12M470 1156h4"/>
+<polyline class="sw" points="504,1058 533,1044"/>
+<circle class="term" cx="503" cy="1060" r="3.5"/>
+<circle class="term" cx="537" cy="1060" r="3.5"/>
+<text class="sl" x="520" y="1036" text-anchor="middle">SW1</text>
+<text class="sl" x="503" y="1078" text-anchor="middle">1</text>
+<text class="sl" x="540" y="1078" text-anchor="middle">2, 3</text>
+<polyline class="sw" points="541,1060 634,1060"/>
+<path class="sym" d="M580 1051v18l16 -9z"/>
+<path class="sw" d="M591 1054v-4h6v20h6v-4"/>
+<text class="sl" x="592" y="1042" text-anchor="middle">D4 1N5819</text>
 <circle class="term" cx="640" cy="1060" r="6"/>
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>

@@ -186,10 +186,17 @@ POWERED = Board(
         ),
         # 1206 on the underside, across U1's pins 1 and 2
         "C3": ("smd", "4.7 µF", [(17, 11, "V12F", "1"), (18, 11, "GND", "2")]),
-        "C2": ("cap", "47 µF", [(19, 7, "V5", "+"), (18, 7, "GND", "-")]),
+        "C2": ("cap", "47 µF", [(16, 8, "V5", "+"), (15, 8, "GND", "-")]),
+        # C&K TS01CQE, body 10.2 x 5.1 mm. Slid towards J1 it joins pins 1 and 2: 5 V on. Pins 2
+        # and 3 are wired together, so the other position is off.
+        "SW1": (
+            "slide",
+            "5V",
+            [(18, 7, "V5", "1"), (19, 7, "V5S", "2"), (20, 7, "V5S", "3")],
+        ),
         # Stops USB power on the ESP32 board from feeding back through U1 into the panel's Red.
         # Its upper lead crosses the monitor run in column 21.
-        "D4": ("schottky", "1N5819", [(22, 8, "V5O", "K"), (20, 8, "V5", "A")]),
+        "D4": ("schottky", "1N5819", [(22, 9, "V5O", "K"), (20, 9, "V5S", "A")]),
     },
     WIRES
     | {
@@ -201,12 +208,13 @@ POWERED = Board(
             [(15, 3), (15, 4)],
             [(14, 3), (14, 11)],
             [(14, 9), (18, 9), (18, 11)],
-            [(18, 7), (18, 9)],
+            [(15, 8), (15, 9)],
         ],
         "RED": [[(0, 5), (12, 5), (12, 8)]],
         "V12F": [[(13, 8), (13, 12), (17, 12), (17, 11)]],
-        "V5": [[(19, 11), (20, 11), (20, 7), (19, 7)]],
-        "V5O": [[(22, 6), (22, 8)]],
+        "V5": [[(19, 11), (19, 8), (16, 8)], [(18, 8), (18, 7)]],
+        "V5S": [[(19, 7), (20, 7), (20, 9)]],
+        "V5O": [[(22, 6), (22, 9)]],
         "MON": [
             [(9, 8), (10, 8), (10, 13), (21, 13), (21, 5), (22, 5)],
             [(20, 5), (21, 5)],
@@ -217,17 +225,20 @@ POWERED = Board(
         "RED": NETLIST["RED"] | {"L1.1"},
         "GND": NETLIST["GND"] | {"C1.-", "C2.-", "C3.2", "U1.GND"},
         "V12F": {"L1.2", "C1.+", "C3.1", "U1.VIN"},
-        "V5": {"U1.VOUT", "C2.+", "D4.A"},
+        "V5": {"U1.VOUT", "C2.+", "SW1.1"},
+        "V5S": {"SW1.2", "SW1.3", "D4.A"},
         "V5O": {"D4.K", "J2.5V"},
     },
     LABEL
     | {
         "L1": (11.2, 7.4, "end"),
         "C1": (12.1, 11.1, "end"),
-        "C2": (18.5, 8.6, "middle"),
+        "C2": (15.5, 7.6, "middle"),
+        "Q3": (17.05, 5.9, "start"),
+        "SW1": (19, 6.55, "middle"),
         "C3": (17.5, 11.75, "middle"),
         "R3": (17.55, 5.4, "start"),
-        "D4": (22.7, 8.9, "middle"),
+        "D4": (22.7, 9.9, "middle"),
         "U1": (18, 10.1, "middle"),
     },
     powered=True,
@@ -235,7 +246,7 @@ POWERED = Board(
 BOARDS = (SIMPLE, POWERED)
 
 COLOR = {
-    "V12F": "#e0559a", "V5": "#8a1a8a", "V5O": "#8a1a8a",
+    "V12F": "#e0559a", "V5": "#8a1a8a", "V5S": "#5b3fc4", "V5O": "#b0268c",
     "YEL": "#c99400", "RED": "#c1121f", "GRN": "#178a35", "GND": "#222222", "V33": "#d06a00",
     "RX": "#0b6fc2", "TX": "#7a3fb0", "MON": "#0f9aa8",
 }  # fmt: skip
@@ -250,6 +261,7 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 .tvs{fill:#444;stroke:#10131a}.band{stroke:#fff;stroke-width:3}
 .to92{fill:#9aa0aa;fill-opacity:.6;stroke:#10131a;stroke-width:1.2}
 .cap{fill:#3b4a6b;fill-opacity:.35;stroke:#10131a}.smd{fill:none;stroke:#10131a;stroke-width:1.6;stroke-dasharray:4 3}
+.slide{fill:#c9ced8;fill-opacity:.8;stroke:#10131a}
 .buck{fill:#1f6b3a;fill-opacity:.25;stroke:#10131a}
 .blk{fill:#2f8a4c;stroke:#10131a}.hdr{fill:#222}.faint{opacity:.3}
 .pl{font-size:12px}.pm{font-size:10.5px;fill:#5a6070}.pw{font-size:11px;fill:#fff;font-weight:600}
@@ -416,6 +428,8 @@ def perfboard(b, under=False):
                 o.append(text(X(c0) + (X(c0) - X(c1)) * 0.36, cy - 8, "+"))
         elif kind == "smd":
             o.append(rect("smd", c0 - 0.15, r0 - 0.32, c1 + 0.15, r0 + 0.32, 2))
+        elif kind == "slide":
+            o.append(rect("slide", c0 - 1, r0 - 1, c1 + 1, r0 + 1, 2))
         elif kind == "sip3":
             # pin 1 is 4.4 mm from the end; the pins are 3.9 mm from one long side
             left = c0 - 4.42 / 2.54
@@ -483,6 +497,8 @@ def perfboard(b, under=False):
             o.append(text(X(c), Y(r), f"{ref} {val}", "pl", anchor))
     if b.powered and not under:
         o.append(text(X(18), Y(12.35), "marked face this side", "pm"))
+        o.append(text(X(17.5), Y(7.8), "ON", "pm"))
+        o.append(text(X(20.5), Y(7.8), "OFF", "pm"))
     o.append(text(X(-0.8), Y(-0.45), "J1"))
     o.append(text(X(22), Y(-0.75), "J2 to ESP32"))
     side = "underside, mirrored" if under else "component side"
@@ -644,26 +660,34 @@ def schematic(b):
 
     s.append(text(30, 1000, "Power: Red to 5 V for the ESP32", "sh", "start"))
     y = 1060
-    wire((106, y), (356, y))
+    wire((106, y), (340, y))
     term(100, y, "J1 Red")
     s.append(
         f'<path class="sw" style="fill:#fff" d="M130 {y}a10 10 0 0 1 20 0a10 10 0 0 1 20 0a10 10 0 0 1 20 0"/>'
     )
     s.append(text(160, y - 16, "L1 10 µH", "sl"))
-    cap(215, y, "C1 47 µF", True)
-    cap(300, y, "C3 4.7 µF", False)
-    s.append(f'<rect class="rs" x="356" y="{y - 26}" width="110" height="52" rx="2"/>')
-    s.append(text(411, y - 34, "U1 TSR 2-2450", "sl"))
-    s.append(text(362, y + 4, "1 +Vin", "sl", "start"))
-    s.append(text(460, y + 4, "+Vout 3", "sl", "end"))
-    s.append(text(411, y + 21, "2 GND", "sl"))
-    wire((411, y + 26), (411, y + 80))
-    gnd(411, y + 80)
-    wire((466, y), (634, y))
-    cap(500, y, "C2 47 µF", True)
-    s.append(f'<path class="sym" d="M570 {y - 9}v18l16 -9z"/>')
-    s.append(f'<path class="sw" d="M581 {y - 6}v-4h6v20h6v-4"/>')
-    s.append(text(580, y - 18, "D4 1N5819", "sl"))
+    cap(205, y, "C1 47 µF", True)
+    cap(282, y, "C3 4.7 µF", False)
+    s.append(f'<rect class="rs" x="340" y="{y - 26}" width="110" height="52" rx="2"/>')
+    s.append(text(395, y - 34, "U1 TSR 2-2450", "sl"))
+    s.append(text(346, y + 4, "1 +Vin", "sl", "start"))
+    s.append(text(444, y + 4, "+Vout 3", "sl", "end"))
+    s.append(text(395, y + 21, "2 GND", "sl"))
+    wire((395, y + 26), (395, y + 80))
+    gnd(395, y + 80)
+    wire((450, y), (500, y))
+    cap(472, y, "C2 47 µF", True)
+    # SW1, drawn open
+    wire((504, y - 2), (533, y - 16))
+    s.append(f'<circle class="term" cx="503" cy="{y}" r="3.5"/>')
+    s.append(f'<circle class="term" cx="537" cy="{y}" r="3.5"/>')
+    s.append(text(520, y - 24, "SW1", "sl"))
+    s.append(text(503, y + 18, "1", "sl"))
+    s.append(text(540, y + 18, "2, 3", "sl"))
+    wire((541, y), (634, y))
+    s.append(f'<path class="sym" d="M580 {y - 9}v18l16 -9z"/>')
+    s.append(f'<path class="sw" d="M591 {y - 6}v-4h6v20h6v-4"/>')
+    s.append(text(592, y - 18, "D4 1N5819", "sl"))
     term(640, y, "J2 5V", right=True)
     s.append(
         text(
