@@ -50,7 +50,7 @@ This is a highly modified fork of [Dilbert66/esphome-vistaECP](https://github.co
 ## Prerequisites
 
 - **Hardware**: ESP32 (any variant with at least 2 hardware UARTs). ESP8266 is not supported.
-- **ESPHome**: 2026.11 or later. That is the release it is developed and tested on; earlier releases are untested.
+- **ESPHome**: 2026.11 or later. It is currently developed and tested on 2026.12; releases before 2026.11 are untested.
 - **Home Assistant**: Any recent version with the ESPHome integration.
 - **Panel programming access**: You will need to enter your panel's installer programming mode to assign a virtual keypad address.
 
@@ -168,9 +168,9 @@ When the CC1101 is enabled, these diagnostic sensors are created automatically a
 
 | Sensor | Meaning |
 |--------|---------|
-| RF Time Since Valid Packet | Seconds since any packet last passed its CRC, including heartbeats and duplicates. Worked out on the main loop, so it keeps climbing even if the receive task stops. The best one to alert on: with every sensor sending a heartbeat at least hourly, anything well past an hour means the receiver is not hearing them. |
+| RF Time Since Valid Packet | Seconds since any packet last passed its CRC, including heartbeats and duplicates. Worked out on the main loop, so it keeps climbing even if the receive task stops. The best one to alert on: sensors send a heartbeat about every 55 to 75 minutes (measured: motion sensors 56, door contacts and glass break 73), so anything well past 75 minutes means the receiver is not hearing them. |
 | RF Sensors Overdue | How many enrolled physical RF sensors have gone 75 minutes unheard. A steady 1 usually means one sensor has a problem, such as its battery. Two or more with nothing heard points at the receiver, which triggers a radio re-init. |
-| RF Capture Restarts | Times the RMT capture channel was restarted. On the ESP32-S3 this is mostly the lost-EOF workaround: the IDF driver in DMA mode occasionally misses the end of a capture and would otherwise stop receiving for good. Each restart costs about a quarter second of reception and logs an `RMT capture stalled` warning. A few a day is expected on the S3. |
+| RF Capture Restarts | Times the RMT capture channel was restarted. Usually 0. An occasional restart on the ESP32-S3 is harmless: in rare cases the IDF driver in DMA mode misses the end of a capture and would otherwise stop receiving for good, so the receiver restarts the channel. That costs about a quarter second of reception and logs an `RMT capture stalled` warning. Several a day is not normal. |
 | RF Radio Re-inits | Full CC1101 re-initializations by the receiver watchdog, after missed heartbeats or a lost register configuration. Normally 0. |
 
 An hourly `Health:` line in the log also gives the capture, RSSI-gate and forwarding counters.
@@ -198,7 +198,7 @@ These two diagnostic sensors are always created and need no YAML. Both restart f
    ```
 
 3. **Program a virtual keypad address** into your alarm panel:
-   - Vista 15P/20P: Enter installer programming and use fields `*190`–`*197` to assign an unused keypad address (e.g. 20) to each partition you want to monitor.
+   - Vista 15P/20P: Enter installer programming and use fields `*190`–`*196` to assign an unused keypad address (e.g. 20) to each partition you want to monitor.
    - Vista 15SE/20SE: Use address 31.
    - The chosen address must not conflict with any physical keypads already on the bus.
 
@@ -276,7 +276,7 @@ vista_alarm_panel:
 
 - **One partition only**, the `default_partition`. Systems with more keep their `keypad_addr_#` settings.
 - **Everything depends on the sign-on.** Until it succeeds the partition has no display and takes no commands; a command waits up to 15 seconds for it and is then dropped with an error in the log. A failed sign-on is repeated every minute, and so is one the panel has forgotten.
-- **Experimental:** developed on one panel, a VISTA-20P with firmware 10.23. Fire and panic commands and panel programming have not been tested from an AUI address. Keep the old keypad address assigned in `*190`–`*196` until arming and disarming have been checked on your panel.
+- **Experimental:** developed on one panel, a VISTA-20P with firmware 10.23. Entering installer programming and leaving it with `*99` works from an AUI address, and the component signs on again afterward. Changing settings there, and fire and panic commands, have not been tested. Keep the old keypad address assigned in `*190`–`*196` until arming and disarming have been checked on your panel.
 
 ---
 
@@ -311,10 +311,10 @@ vista_alarm_panel:
 
 | Parameter | Required | Type | Default | Description |
 |---|---|---|---|---|
-| `keypad_addr_1` … `keypad_addr_8` | At least one required, unless `keys_from_aui` is on | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*197` on Vista 20P). Valid addresses are 16–23, or 31 (used on SE panels); each partition needs a different one. Set to 0 or omit to disable. Must not conflict with physical keypads. |
+| `keypad_addr_1` … `keypad_addr_8` | At least one required, unless `keys_from_aui` is on | int | 0 | Virtual keypad address for partitions 1–8. Must be assigned in panel programming (`*190`–`*196` on Vista 20P). Valid addresses are 16–23, or 31 (used on SE panels); each partition needs a different one. Set to 0 or omit to disable. Must not conflict with physical keypads. |
 | `rx_pin` | Required | PIN | — | GPIO pin for UART data receive (yellow wire from panel). GPIO 0–48. |
 | `tx_pin` | Required | PIN | — | GPIO pin for UART data transmit (green wire to panel). GPIO 0–48. |
-| `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX. Validation accepts 0–2; UART 0 is normally the logger. |
+| `uart_1` | Required | int | — | Hardware UART number (1 or 2) for main ECP bus TX/RX. Validation accepts 0–2; UART 0 is normally the logger. On the ESP32-C6, UART 2 is a low-power UART that is not supported: use `uart_1: 0` and `uart_2: 1`, or `uart_1: 1` without a monitor pin. |
 | `access_code` | Optional | string | `""` | Alarm code used when a command is sent without one. Disarming without a code also needs `require_disarm_code: false`. Typically defined in `secrets.yaml`. |
 | `quickarm` | Optional | boolean | false | When true, arm commands are sent as `#N` (quick-arm) without an access code prefix. Disarm always requires a code regardless of this setting. |
 | `require_disarm_code` | Optional | boolean | true | When true, a disarm sent without a code is refused. That includes the keypad card's `D` button and a single `D` keypress. Set to false to use `access_code` for those instead; anyone who can press the button can then disarm. A code that is not 4 digits is always refused. |
@@ -324,7 +324,7 @@ vista_alarm_panel:
 | `aui_auto_clock_sync` | Optional | boolean | false | Automatically sync panel clock from ESPHome time. Requires `aui_addr` to be set. Initial sync occurs 2 minutes after boot, then every 6 hours. |
 | `time_id` | Optional | ID | — | The `time:` component the panel clock follows, for `aui_auto_clock_sync` and the `set_panel_time` service. Not needed when exactly one `time:` component is configured; it is used automatically. Clock sync requires a time source: with none, or with several and no `time_id`, config validation rejects it. |
 | `monitor_pin` | Optional | PIN | -1 | GPIO pin for passively monitoring bus traffic from RF receivers or expanders. GPIO 0–48; set to -1 or omit to disable. |
-| `uart_2` | Optional | int | -1 | Hardware UART number (0–2) for monitor pin. Must differ from `uart_1`. Disabled if `monitor_pin` is -1. |
+| `uart_2` | Optional | int | -1 | Hardware UART number (0–2) for monitor pin. Must differ from `uart_1`, and cannot be 2 on the ESP32-C6. Disabled if `monitor_pin` is -1. |
 | `invert_rx` | Optional | boolean | true | Invert the receive (yellow) line in software. Leave `true` for interfaces whose receive path follows the wire, such as the [archived optocoupler and divider circuits](interface_boards/archive/README.md). Set `false` when the path inverts, as on the three recommended [interface boards](#interface-circuit-options). This also sets which edges the address-pulse and baud-switch timing waits for. |
 | `invert_monitor` | Optional | boolean | true | The same for the monitor (green) line on `monitor_pin`. The transmit line is always inverted, which keeps the green-line driver off while idle. |
 | `ttl` | Optional | int | 30 | Time-to-live in seconds for hardwired zone and fire status taken from keypad display messages before expiring, and the longest the partition alarm is held after the last alarm message (see [Alarm hold](#alarm-hold)). Valid range: 1–3600. |
@@ -337,7 +337,7 @@ vista_alarm_panel:
 | `cc1101_csn_pin` | Optional | GPIO | — | SPI chip select (CSN) pin connected to the CC1101 module. |
 | `cc1101_gdo0_pin` | Optional | GPIO | — | CC1101 GDO0 pin — raw demodulated OOK output, sampled by the ESP32 RMT peripheral. Must be an RMT-capable GPIO. |
 | `cc1101_spi_bus` | Optional | int | 2 | SPI host to use for the CC1101 module: `2` for SPI2 or `3` for SPI3. Change to `3` if SPI2 is already claimed by another component (e.g. an onboard SD card). |
-| `cc1101_rssi_threshold` | Optional | int (dBm) | -87 | Minimum signal strength (in dBm) required for a received RF packet to be processed. Any packet received below this threshold is discarded as noise. Useful for suppressing capture of weak signals — for example, transmissions from a neighbor's wireless sensors that may share the 345 MHz band. Raise the value (e.g. `-80`) to ignore more distant transmitters; lower it (e.g. `-92`) if your own sensors are far from the receiver and being filtered out. Valid range: `-95` to `-65`. |
+| `cc1101_rssi_threshold` | Optional | int (dBm) | -87 | Minimum signal strength (in dBm) required for a received RF packet to be processed. Any packet received below this threshold is discarded as noise. Useful for suppressing capture of weak signals — for example, transmissions from a neighbor's wireless sensors that may share the 345 MHz band. Raise the value (e.g. `-80`) to ignore more distant transmitters; lower it (e.g. `-92`) if your own sensors are far from the receiver and being filtered out. A receiver or antenna with more gain lifts noise as well as signal, so it may need the threshold raised by about the same number of dB. In the hourly `Health:` log line, `gated_valid` counts valid messages lost to this threshold and should stay 0; each one also logs a warning with the sensor's serial number. Valid range: `-95` to `-65`. |
 | `rf_heartbeat_external` | Optional | boolean | false | Controls how supervision heartbeats are sent for virtual (emulated) RF zones. When `false` (default), the component automatically emits a heartbeat for each virtual RF zone every 70–90 minutes so the panel retains the zone's enrollment. When `true`, internal heartbeat emission is suppressed and heartbeats must be driven externally by calling the `set_rf_zone_heartbeat` Home Assistant service from an automation. Use external mode when you want an HA automation to control exactly when heartbeats fire — for example, to integrate with a watchdog or to couple heartbeat timing to real-world sensor liveness. The `set_rf_zone_heartbeat` service is available regardless of this setting. |
 | `legacy_protocol` | Optional | boolean | false | Enable older protocol for Vista 15SE / 20SE panels. |
 | `debug_logging` | Optional | boolean | false | Enable verbose ECP packet logging. Requires ESPHome logger level `DEBUG` or higher. Also decodes touchscreen (AUI) traffic into readable lines; their routine polls and status answers (about 12 lines a minute with two touchscreens) log under the tag `vista-aui-poll`, which `logs: vista-aui-poll: INFO` silences on its own. **The log then shows user codes:** the raw keypad lines (`KPA-->PANEL`) print every key byte, codes included. Codes inside touchscreen commands are masked, but keep debug logs private and turn the option off when you are done. |
@@ -351,6 +351,7 @@ vista_alarm_panel:
 - a keypad address outside 16–23 and 31, or the same address on two partitions;
 - `keys_from_aui: true` without an `aui_addr`, together with any `keypad_addr_#`, or with `legacy_protocol: true`;
 - the same GPIO used for more than one of `rx_pin`, `tx_pin`, `monitor_pin` and the `cc1101_*` pins, or `uart_2` equal to `uart_1` while `monitor_pin` is in use;
+- UART 2 on the ESP32-C6, for either `uart_1` or `uart_2`;
 - pins, UARTs, `ttl` or `rf_receiver_addr` outside the ranges in the table above;
 - a zone sensor without `partition:`;
 - an emulated hardwired zone outside 9–48 (10–17 with `legacy_protocol`), or one whose expander address is the same as `rf_receiver_addr`;
