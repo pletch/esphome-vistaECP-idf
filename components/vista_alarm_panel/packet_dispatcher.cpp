@@ -57,7 +57,7 @@ PacketDispatcher::PacketDispatcher(VistaBus &bus, const Config &cfg) : bus_(bus)
 // One pass of the receive task: wait for a packet and route it.
 
 void PacketDispatcher::dispatch_one() {
-  char payload[48];
+  char payload[sizeof(ReceivedPacket::payload)];  // read_packet() copies up to this much
   int size = 0, type = 0, src = 0;
   memset(payload, '\0', sizeof(payload));
 
@@ -149,12 +149,29 @@ void PacketDispatcher::dispatch_one() {
   }
 }
 
-// Log a relay command; see expander_map.h.  Other FA polls, and those of an SE panel, are ignored.
+// Decode a relay command from the panel.  The address is 0 if the frame is anything else.
+//   20P: see expander_map.h
+//   SE:  FA 04 <seq> <type> <data> <checksum>, always for the module at address 1.  "FA 04 30 00 81 51" switches
+//        output 1 on and "FA 04 30 00 01 D1" switches it off.
+static FaPoll decode_relay_command(const char *payload, int size) {
+  constexpr FaPoll k_none{0, 0, false, 0};
+  constexpr uint8_t k_se_second_byte = 0x04;  // 01 on a 20P
+  if (size < K_FA_LEGACY_MESSAGE_LENGTH || static_cast<uint8_t>(payload[0]) != 0xFA)
+    return k_none;
+  FaPoll poll = k_none;
+  if (static_cast<uint8_t>(payload[1]) == k_se_second_byte) {
+    if (size == K_FA_LEGACY_MESSAGE_LENGTH + 1 && (static_cast<uint8_t>(payload[2]) & K_FA_SEQ_HAS_DATA) != 0)
+      poll = {K_SE_EXPANDER_ADDRESS, static_cast<uint8_t>(payload[3]), true, static_cast<uint8_t>(payload[4])};
+  } else if (size >= K_FA_MESSAGE_LENGTH && size == K_FA_MESSAGE_LENGTH + fa_extra_bytes(payload)) {
+    poll = decode_fa_poll(payload);
+  }
+  return poll.has_data && is_relay_command(poll.type) ? poll : k_none;
+}
+
+// Log what a relay command does.  Other FA polls are ignored.
 void PacketDispatcher::log_relay_command_(const char *payload, int size) {
-  if (size < K_FA_MESSAGE_LENGTH || size != K_FA_MESSAGE_LENGTH + fa_extra_bytes(payload))
-    return;
-  const FaPoll poll = decode_fa_poll(payload);
-  if (!poll.has_data || !is_relay_command(poll.type) || poll.address == 0)
+  const FaPoll poll = decode_relay_command(payload, size);
+  if (poll.address == 0)
     return;
   const char *action = (poll.data & 0x80) == 0 ? "off" : poll.type == K_RELAY_PULSE ? "pulsing" : "on";
   for (int output = 1; output <= 4; output++) {
@@ -465,7 +482,8 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
       snprintf(device, sizeof(device), "CHK");
       break;
     case PacketType::EXPANDER:
-      snprintf(device, sizeof(device), "EXP");
+      // A 4229 is both, so a relay command is told apart by its type, not by the module's address.
+      snprintf(device, sizeof(device), type == 0 && decode_relay_command(cbuf, len).address != 0 ? "RLY" : "EXP");
       break;
     case PacketType::RF_RECEIVER:
       snprintf(device, sizeof(device), "RFR");
@@ -523,7 +541,7 @@ void PacketDispatcher::print_packet_(const char *cbuf, int type, int src, int le
 #endif
   // Fixed hex buffer instead of an appending std::string — removes the
   // per-packet heap allocations from this task's 4 KB stack budget.
-  char hex[3 * 48 + 4];
+  char hex[3 * sizeof(ReceivedPacket::payload) + 4];
   size_t pos = 0;
   if (len < 0)
     len = 0;
