@@ -425,17 +425,21 @@ void ZoneManager::set_zone_check(uint8_t zone_number, bool check) {
 // A heartbeat is the sensor's current word on its battery, so apply it.
 void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
   ZoneMutexGuard guard(zone_mutex_);
-  Zone *zt = get_zone_by_rf_serial(serial);
-  if (zt == nullptr || !zt->active)
-    return;
-  const bool cleared_panel = note_radio_battery_(zt, lowbat);
-  if (zt->rflowbat == lowbat && !cleared_panel)
-    return;
-  zt->rflowbat = lowbat;
-  ESP_LOGI(TAG, "RF serial %" PRIu32 " (zone %d) low battery %s by heartbeat", serial, zt->zone,
-           lowbat ? "set" : "cleared");
-  publish_zone_(zt);
-  publish_zone_status_if_changed_();
+  bool changed = false;
+  for (auto &z : zones_) {
+    if (!is_rf_zone_of_(z, serial))
+      continue;
+    const bool cleared_panel = note_radio_battery_(&z, lowbat);
+    if (z.rflowbat == lowbat && !cleared_panel)
+      continue;
+    z.rflowbat = lowbat;
+    ESP_LOGI(TAG, "RF serial %" PRIu32 " (zone %d) low battery %s by heartbeat", serial, z.zone,
+             lowbat ? "set" : "cleared");
+    publish_zone_(&z);
+    changed = true;
+  }
+  if (changed)
+    publish_zone_status_if_changed_();
 }
 
 // The sensor's own radio message is the most direct word on its battery:
@@ -634,29 +638,28 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
 
   ZoneMutexGuard guard(zone_mutex_);
 
-  Zone *zt = get_zone_by_rf_serial(serial);
-  if (zt != nullptr && zt->active) {
-    const uint8_t mask = rfloop_to_mask(zt->rfloop);
-    const bool open = (status_byte & mask) != 0;
-    const bool lowbat = (status_byte & 0x01) != 0;
+  const bool lowbat = (status_byte & 0x01) != 0;
+  const int64_t now = esp_timer_get_time();
+  for (auto &z : zones_) {
+    if (!is_rf_zone_of_(z, serial))
+      continue;
+    z.time = now;
 
-    const int64_t now = esp_timer_get_time();
-    zt->time = now;
-
-    if (!accepts_(*zt, ZoneSource::ECHO, now)) {
+    if (!accepts_(z, ZoneSource::ECHO, now)) {
       // Direct path has authoritative state; reject the ECP update entirely
       // so stale pre-event panel state cannot overwrite what was already
       // sent to Home Assistant.
-      ESP_LOGD(TAG, "ECP-path update suppressed for serial %" PRIu32 " (direct path active)", serial);
-    } else {
-      zt->open = open;
-      zt->rflowbat = lowbat;
-      note_radio_battery_(zt, lowbat);
-      publish_zone_(zt);
+      ESP_LOGD(TAG, "ECP-path update suppressed for serial %" PRIu32 " zone %d (direct path active)", serial, z.zone);
+      continue;
     }
+    z.open = (status_byte & rfloop_to_mask(z.rfloop)) != 0;
+    z.rflowbat = lowbat;
+    note_radio_battery_(&z, lowbat);
+    publish_zone_(&z);
   }
 
 #ifdef CC1101_RECEIVER
+  const Zone *zt = get_zone_by_rf_serial(serial);
   if (zt != nullptr && zt->active && zt->emulated) {
     char emu_str[28];
     snprintf(emu_str, sizeof(emu_str), "%s:(emu)", serial_str);
@@ -705,24 +708,27 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
 
   ZoneMutexGuard guard(zone_mutex_);
 
-  Zone *zt = get_zone_by_rf_serial(serial);
-  if (zt == nullptr || !zt->active)
+  const bool lowbat = (ecp_status & 0x01) != 0;
+  const int64_t now = esp_timer_get_time();
+  bool matched = false;
+  for (auto &z : zones_) {
+    if (!is_rf_zone_of_(z, serial))
+      continue;
+    matched = true;
+    z.last_direct_time = now;
+    z.time = now;
+    z.open = (ecp_status & rfloop_to_mask(z.rfloop)) != 0;
+    z.rflowbat = lowbat;
+    note_radio_battery_(&z, lowbat);
+
+    ESP_LOGD(TAG, "RF direct: serial=%" PRIu32 "  zone=%d  open=%d  lowbat=%d  rssi=%d dBm", serial, z.zone, z.open,
+             lowbat, rssi);
+
+    publish_zone_(&z);
+  }
+  if (!matched)
     return;
 
-  const uint8_t mask = rfloop_to_mask(zt->rfloop);
-  const bool open = (ecp_status & mask) != 0;
-  const bool lowbat = (ecp_status & 0x01) != 0;
-
-  const int64_t now = esp_timer_get_time();
-  zt->last_direct_time = now;
-  zt->time = now;
-  zt->open = open;
-  zt->rflowbat = lowbat;
-  note_radio_battery_(zt, lowbat);
-
-  ESP_LOGD(TAG, "RF direct: serial=%" PRIu32 "  open=%d  lowbat=%d  rssi=%d dBm", serial, open, lowbat, rssi);
-
-  publish_zone_(zt);
   // Keep the combined ZONE_STATUS sensor in step with the per-zone
   // entities.  Without this it only updates inside refresh() on the
   // next F7, so the two representations of the same state disagree in

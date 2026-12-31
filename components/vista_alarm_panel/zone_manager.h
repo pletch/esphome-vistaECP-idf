@@ -180,7 +180,9 @@ class ZoneManager {
   // Returns a pointer into the internal zone list, or nullptr if not found.
   Zone *get_zone(uint16_t zone_number);
 
-  // Returns the first zone whose rfserial matches, or nullptr.
+  // Returns the first zone whose rfserial matches, or nullptr.  One transmitter
+  // can have several zones, each on its own loop: use is_rf_zone_of_() over all
+  // zones to apply a message.
   Zone *get_zone_by_rf_serial(uint32_t serial);
 
   // -------------------------------------------------------------------
@@ -401,6 +403,10 @@ class ZoneManager {
 
   // See ZoneSource.  Caller holds zone_mutex_.
   ZoneOwner owner_(const Zone &z) const;
+  // True if z is an active zone of this transmitter.  Serial 0 means "hardwired",
+  // so a corrupted packet with serial 0 matches nothing.
+  static bool is_rf_zone_of_(const Zone &z, uint32_t serial) { return serial != 0 && z.rfserial == serial && z.active; }
+
   static bool in_direct_window_(const Zone &z, int64_t now);
   bool accepts_(const Zone &z, ZoneSource source, int64_t now) const;
   void reconcile_with_lights_(Zone &z, const LightStates &partition_lights);
