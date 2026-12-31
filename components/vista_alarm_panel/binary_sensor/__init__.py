@@ -127,7 +127,7 @@ def _validate(value):
         )
     if CONF_ZONE in value and CONF_PARTITION not in value:
         raise cv.Invalid("Zone sensors must also specify a partition")
-    if CONF_ZONE in value and CONF_EMULATED_ZONE in value and value[CONF_ZONE] < 8:
+    if CONF_ZONE in value and value.get(CONF_EMULATED_ZONE) and value[CONF_ZONE] < 9:
         raise cv.Invalid(
             "zone: value must be greater than 8.  First 8 zones are used for panel hardwired zones"
         )
@@ -227,7 +227,7 @@ async def to_code(config):
 
     if CONF_ZONE in config:
         if CONF_RFSERIAL in config and CONF_RFLOOP in config:
-            if CONF_EMULATED_ZONE in config:
+            if config.get(CONF_EMULATED_ZONE, False):
                 cg.add(
                     hub.register_zone(
                         var,
@@ -249,7 +249,7 @@ async def to_code(config):
                         False,
                     )
                 )
-        elif CONF_EMULATED_ZONE in config and config[CONF_EMULATED_ZONE]:
+        elif config.get(CONF_EMULATED_ZONE, False):
             cg.add(
                 hub.register_zone(
                     var, config[CONF_PARTITION], config[CONF_ZONE], 0, 0, True

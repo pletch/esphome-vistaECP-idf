@@ -10,35 +10,9 @@
 #include "cc1101.h"
 #include "esp_attr.h"
 
-// ---------------------------------------------------------------------------
-// Register configuration for ~345 MHz OOK, Asynchronous Serial Mode.
-//
-// The CC1101 is configured in Asynchronous Serial Mode (PKTCTRL0=0x32).
-// In this mode the FIFO is bypassed: GDO0 (IOCFG0=0x0D) outputs the raw
-// demodulated OOK signal in real-time.  The ESP32 RMT peripheral captures
-// pulse widths on GDO0; honeywell345_parse() converts them to chips (~136 µs
-// empirical chip period) and performs software Manchester decode + CRC-16.
-//
-// Hardware Manchester is DISABLED — the solid-carrier Honeywell preamble
-// provides no transitions for the hardware decoder to align on.
-//
-// Because the output is the raw demodulator signal, not a resampled bitstream,
-// the DRATE register setting does not affect what appears on GDO0.  BSCFG is
-// disabled (0x00) for the same reason — bit synchronization is irrelevant
-// in async mode.
-//
-// Key parameters:
-//   Frequency:    ~344.985 MHz  (FREQ2/1/0 = 0x0D/0x44/0xC6 = 869574)
-//                 f = 869574 × 26e6 / 2^16 ≈ 344,985 kHz
-//   Modulation:   OOK  (MDMCFG2[6:4] = 011)
-//   Mode:         Asynchronous Serial (PKTCTRL0[5:4] = 11); FIFO bypassed
-//   GDO0:         Raw demodulated OOK output (IOCFG0=0x0D)
-//   Channel BW:   ~203 kHz  (MDMCFG4=0x87; CHANBW_E=2, CHANBW_M=0)
-//                 BW = 26e6 / (8 × 4 × 4) ≈ 203 kHz
-//   Sync word:    none (MDMCFG2[2:0]=000); packet boundaries found by CRC
-//   Noise reject: RSSI gating in receive task (threshold -87 dBm)
-//                 + RMT glitch filter (signal_range_min_ns = 3 µs)
-// ---------------------------------------------------------------------------
+// Register values for OOK at 344.985 MHz in asynchronous serial mode; see cc1101.h.  In this mode the data rate and
+// bit synchronization settings do not affect GDO0.  Noise is rejected by the RSSI gate in the receive task and by the
+// RMT glitch filter (3 us).
 struct RegVal {
   uint8_t addr;
   uint8_t val;
@@ -47,10 +21,7 @@ struct RegVal {
 static const RegVal kConfig[] = {
     // GDO2: safe default, not connected to ESP32.
     {CC1101Reg::IOCFG2, 0x29},
-    // GDO0 = 0x0D: Asynchronous Serial Data output.
-    // In async serial mode the CC1101 drives GDO0 directly from the OOK
-    // demodulator — high while carrier is present, low otherwise.
-    // The RMT peripheral captures the resulting pulse widths.
+    // GDO0: asynchronous serial data, straight from the demodulator.
     {CC1101Reg::IOCFG0, 0x0D},
 
     // FIFOTHR: unused in Asynchronous Serial Mode (FIFO is bypassed).
@@ -76,16 +47,12 @@ static const RegVal kConfig[] = {
     // The carrier frequency is tuned directly via FREQ registers below.
     {CC1101Reg::FSCTRL0, 0x00},
 
-    // Carrier frequency: ~344.985 MHz (26 MHz XTAL).
-    // FREQ_word = 0x0D44C6 = 869574
-    // f = 869574 × 26e6 / 2^16 ≈ 344,985 kHz (~15 kHz below nominal 345 MHz)
+    // Carrier: 0x0D44C6 * 26 MHz / 2^16 = 344.985 MHz, 15 kHz below nominal.
     {CC1101Reg::FREQ2, 0x0D},
     {CC1101Reg::FREQ1, 0x44},
     {CC1101Reg::FREQ0, 0xC6},
 
-    // Modem config
-    // MDMCFG4=0x87: CHANBW_E=2, CHANBW_M=0 → BW = 26e6/(8×4×4) ≈ 203 kHz
-    //               DRATE_E=7 (chip rate register; does not affect async output)
+    // Channel bandwidth: 26 MHz / (8 * 4 * 4) = 203 kHz (CHANBW_E = 2, CHANBW_M = 0).
     {CC1101Reg::MDMCFG4, 0x87},
     // MDMCFG3=0x83: DRATE_M=131 (does not affect async output)
     {CC1101Reg::MDMCFG3, 0x83},
@@ -109,14 +76,10 @@ static const RegVal kConfig[] = {
     // BSCFG only affects the resampled FIFO bitstream, not the async output.
     {CC1101Reg::BSCFG, 0x00},
 
-    // AGC control.
-    // AGCCTRL2=0x07: MAX_DVGA_GAIN=00 (full DVGA range),
-    //   MAX_LNA_GAIN=000 (maximum possible LNA gain),
-    //   MAGN_TARGET=111 (42 dB target amplitude).
-    // AGCCTRL1=0x00: relative carrier sense threshold disabled,
-    //   LNA gain decreased first.
-    // AGCCTRL0=0x91: HYST_LEVEL=10 (medium, ~3 dB), WAIT_TIME=01 (16 samples),
-    //   AGC_FREEZE=00 (never freeze), FILTER_LENGTH=01 (16 samples for OOK/ASK).
+    // AGC:
+    //   AGCCTRL2 = 07: full gain range, 42 dB target
+    //   AGCCTRL1 = 00: LNA gain reduced first, no relative carrier sense
+    //   AGCCTRL0 = 91: medium hysteresis, 16-sample wait and filter, never frozen
     {CC1101Reg::AGCCTRL2, 0x07},
     {CC1101Reg::AGCCTRL1, 0x00},
     {CC1101Reg::AGCCTRL0, 0x91},
@@ -137,21 +100,15 @@ static const RegVal kConfig[] = {
     {CC1101Reg::TEST0, 0x09},
 };
 
-// ---------------------------------------------------------------------------
-// Construction
-// ---------------------------------------------------------------------------
+// --- Construction ---
 
 CC1101::CC1101(int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t spi_host)
     : spi_host_(spi_host), mosi_(mosi), miso_(miso), sck_(sck), csn_(csn), gdo0_(gdo0) {}
 
-// ---------------------------------------------------------------------------
-// Initialization
-// ---------------------------------------------------------------------------
+// --- Initialization ---
 
 bool CC1101::begin() {
-  // begin() is also the watchdog's recovery path.  Adding the SPI device on every
-  // call would use up the host's CS slots, and GDO0 already belongs to the RMT
-  // channel by then, so this setup only runs once.
+  // Once only: begin() is also used to recover, and adding the SPI device again would use up the host's slots.
   if (spi_ == nullptr) {
     // SPI2_HOST is used here; ESPHome's W5500 Ethernet component defaults to
     // SPI3_HOST, so these two do not conflict on boards like the LilyGO T-ETH Lite S3.
@@ -254,17 +211,13 @@ void CC1101::enter_rx() {
 
 int8_t CC1101::rssi_now() {
   uint8_t rssi_raw = read_status_reg(CC1101Status::RSSI);
-  // CC1101 datasheet section 17.3: RSSI_offset = 74
-  // if raw >= 128: dBm = (raw - 256) / 2 - 74
-  // if raw <  128: dBm = raw / 2 - 74
+  // Datasheet section 17.3, with an offset of 74 dB.
   if (rssi_raw >= 128)
     return static_cast<int8_t>((static_cast<int>(rssi_raw) - 256) / 2 - 74);
   return static_cast<int8_t>(rssi_raw / 2 - 74);
 }
 
-// ---------------------------------------------------------------------------
-// SPI primitives
-// ---------------------------------------------------------------------------
+// --- SPI primitives ---
 
 void CC1101::write_reg(uint8_t addr, uint8_t val) {
   uint8_t tx[2] = {static_cast<uint8_t>(addr & 0x3F), val};

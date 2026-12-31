@@ -14,20 +14,14 @@
 
 namespace esphome::alarm_panel {
 
-// Hands entity state from the bus tasks to the ESPHome main loop.
+// Hands sensor values from the bus tasks to the ESPHome main loop.
 //
-// Panel and RF state is decoded on FreeRTOS tasks (pRQtask, rf_direct), but
-// publish_state() must run on the main loop: it writes into the API
-// connection and web server without locking, and it runs the user's filters
-// and automations, which expect the loop task's stack and context.  It must
-// also not run while ZoneManager holds zone_mutex_, or an automation that calls
-// back into the component (set_zone_fault) would deadlock.
+// publish_state() must run on the main loop: it writes to the API connection without locking and runs the user's
+// automations.  Nor may it run under zone_mutex_, or an automation that calls set_zone_fault would deadlock.
 //
-// So process() on a Vista sensor only records the value and queues the entity;
-// VistaESPHome::loop() calls LoopPublisher::drain() to publish.  Every value
-// is kept, in order, per entity (up to K_DEFERRED_MAX_PENDING), so a quick
-// open/close still reaches Home Assistant as two transitions.  Producers wake
-// the loop, so the added latency is one loop wake-up, not a loop interval.
+// So process() only records the value and queues the entity, and VistaESPHome::loop() calls drain() to publish.
+// Every value is kept in order, up to K_DEFERRED_MAX_PENDING, so that a quick open and close both reach Home
+// Assistant.  Producers wake the loop.
 class DeferredEntity {
  public:
   DeferredEntity();

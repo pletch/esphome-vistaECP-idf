@@ -16,35 +16,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-// ---------------------------------------------------------------------------
-// CC1101 sub-GHz RF transceiver SPI driver.
+// SPI driver for the CC1101, set up to receive Honeywell 5800-series sensors: OOK at 344.985 MHz.
 //
-// Targets 345 MHz OOK reception for Honeywell 5800-series wireless sensors.
+// It runs in asynchronous serial mode: GDO0 carries the raw demodulated signal, high while a carrier is present, and
+// the FIFO is not used.  The RMT peripheral measures its pulses, and honeywell345_parse() does the Manchester
+// decoding and CRC check.  The packets start with a plain carrier, so the chip's own sync word and Manchester decoder
+// have nothing to work with.
 //
-// The CC1101 is configured in Asynchronous Serial Mode (PKTCTRL0=0x32).  In
-// this mode the FIFO is bypassed entirely: GDO0 (IOCFG0=0x0D) outputs the
-// raw demodulated OOK bitstream in real-time — high when carrier present, low
-// otherwise.  The ESP32 RMT peripheral measures pulse widths on GDO0 directly.
-// honeywell345_parse() converts those widths into chips (~136 µs/chip) and
-// performs software Manchester decode + CRC-16 validation.  Hardware Manchester
-// is disabled; the DRATE register setting does not affect the async output.
-//
-// No sync word is used.  The Honeywell preamble is a solid carrier (all-ones),
-// which provides no transitions for sync word detection.  Packet boundaries are
-// instead found by the CRC-validated sliding Manchester decode in software.
-// Noise is rejected by RSSI gating in the receive task (rssi_now()).
-//
-// Key parameters:
-//   Frequency:  ~344.985 MHz  (FREQ2/1/0 = 0x0D/0x44/0xC6 = 869574)
-//               FREQ_word × 26e6 / 2^16 ≈ 344,985 kHz
-//   Modulation: OOK  (MDMCFG2[6:4] = 011), Manchester OFF, no sync word
-//   Mode:       Asynchronous Serial (PKTCTRL0[5:4] = 11); FIFO bypassed
-//   GDO0:       Raw demodulated OOK output (IOCFG0=0x0D)
-//   Channel BW: ~203 kHz  (MDMCFG4=0x87; CHANBW_E=2, CHANBW_M=0)
-//               BW = 26e6 / (8 × 4 × 4) ≈ 203 kHz
-//
-// Reference: rtl_433 src/devices/honeywell.c — OOK_PULSE_MANCHESTER_ZEROBIT
-// ---------------------------------------------------------------------------
+// Reference: rtl_433 src/devices/honeywell.c
 
 // CC1101 register addresses
 namespace CC1101Reg {
@@ -114,36 +93,25 @@ inline constexpr uint8_t CC1101_WRITE_BIT = 0x00;
 
 class CC1101 {
  public:
-  // mosi/miso/sck/csn: SPI bus pin numbers.
-  // gdo0: CC1101 GDO0 output pin — raw demodulated OOK output in async serial
-  //       mode (IOCFG0=0x0D): high when carrier present, low otherwise.
+  // gdo0 is the chip's data output; the others are the SPI bus.
   CC1101(int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t spi_host = SPI2_HOST);
 
-  // Initialize SPI bus, load register config, enter RX mode.
-  // Returns false if the chip does not respond (VERSION register unreadable).
-  // Safe to call again to recover the chip: the SPI device and GPIO setup only
-  // happen once.
+  // Load the configuration and start receiving.  Returns false if the chip does not answer.  Can be called again to
+  // recover it.
   bool begin();
 
-  // Compare the chip's registers against the loaded configuration.  A CC1101
-  // that has reset itself (e.g. a supply brownout) comes back on its power-on
-  // defaults and still reports MARCSTATE=RX after a kick, so MARCSTATE alone
-  // cannot detect it.
+  // Compare the chip's registers with the configuration.  A chip that reset itself is back on its defaults but can
+  // still report RX, so MARCSTATE alone does not show it.
   bool config_intact();
 
   // Live RSSI read directly from the RSSI status register, in dBm.
   // Use this before read_packet() to gate on signal strength.
   int8_t rssi_now();
 
-  // Read the MARCSTATE status register.  In normal operation the chip should
-  // sit at 0x0D (RX).  Used by the receiver-task watchdog to detect the chip
-  // having dropped out of RX without any external indication.
+  // Chip state; 0D is RX, where it should always be.
   uint8_t marcstate() { return read_status_reg(CC1101Status::MARCSTATE); }
 
-  // Lightweight recovery — strobe SIDLE then SRX to cycle the state machine.
-  // Cheaper and less disruptive than a full begin() re-init; clears most
-  // chip-state wedges in async-serial mode (where the RX FIFO is unused).
-  // Also recalibrates the synthesizer (MCSM0 FS_AUTOCAL=01: IDLE→RX).
+  // Quick recovery: go idle and back to RX, which also recalibrates the synthesizer.
   void kick_rx() {
     strobe(CC1101Strobe::SIDLE);
     strobe(CC1101Strobe::SRX);

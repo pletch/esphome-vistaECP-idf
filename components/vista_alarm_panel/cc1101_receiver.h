@@ -17,33 +17,15 @@
 #include "honeywell_345.h"
 #include "ecp_bus/vista_bus.h"
 
-// ---------------------------------------------------------------------------
-// CC1101Receiver — FreeRTOS task wrapper for CC1101 hardware RF reception.
+// Task that receives 5800-series sensors through the CC1101.
 //
-// The CC1101 is configured in Asynchronous Serial Mode (PKTCTRL0=0x32) with
-// GDO0 set to raw demodulated OOK output (IOCFG0=0x0D).  GDO0 directly
-// mirrors the OOK carrier: high when carrier is present, low otherwise.
-// The ESP32 RMT peripheral captures pulse widths from GDO0 and notifies the
-// receive task via on_recv_done callback.  The task decodes the pulse-width
-// stream via honeywell345_parse() and forwards all valid packets — including
-// supervision heartbeats — to VistaBus via send_rf_msg().  The panel requires
-// heartbeat packets to maintain sensor supervision; suppressing them would
-// cause trouble conditions for enrolled sensors.
+// The RMT peripheral captures the pulses on GDO0, honeywell345_parse() decodes them, and each valid packet goes two
+// ways: to the panel through the emulated RF receiver (send_rf_msg()), and to rf_direct_queue for Home Assistant.
+// Check-ins are sent on too, because the panel supervises its sensors by them.
 //
-// From send_rf_msg() the existing emulated RF receiver flow handles delivery to
-// the physical panel (F1 poll → ECP bus write → monitor capture →
-// dispatch_extFB → receiveQueue → ZoneManager::on_rf_zone_packet()).
-//
-// begin() must be called after vistabus_.emulateRFR() has been invoked so
-// that the emulated RF receiver address is already configured before any
-// packets can arrive.
-// ---------------------------------------------------------------------------
+// Call begin() after VistaBus::emulate_rfr(), which sets the receiver's address.
 
-// K_CC1101_RMT_SYMBOLS is defined in app_constants.h based on SOC_RMT_SUPPORT_DMA:
-//   512 symbols on chips with RMT DMA (ESP32-S3) — buffer in system RAM.
-//   128 symbols on all other chips       — buffer in on-chip RMT SRAM
-//                                          (2 × 64-word hardware blocks on original ESP32;
-//                                           sufficient for a full Honeywell burst of ≤110 symbols).
+// K_CC1101_RMT_SYMBOLS: 512 with RMT DMA (ESP32-S3), else 128, which is enough for one burst (110 at most).
 
 class CC1101Receiver {
  public:
@@ -59,9 +41,7 @@ class CC1101Receiver {
     uint32_t reinits;      // full re-inits
   };
 
-  // bus:      VistaBus reference — used only to call send_rf_msg().
-  // mosi/miso/sck/csn/gdo0: SPI pin numbers for the CC1101 module.
-  // spi_host: IDF SPI host to use (SPI2_HOST or SPI3_HOST, default SPI2_HOST).
+  // bus is used to send the messages on; the pins are those of the module.
   CC1101Receiver(VistaBus &bus, int mosi, int miso, int sck, int csn, int gdo0, spi_host_device_t spi_host = SPI2_HOST);
 
   // Initialize the CC1101 hardware and start the receive task.
@@ -86,10 +66,8 @@ class CC1101Receiver {
   // discarded as noise. Valid range -95..-65; default -87.
   void set_rssi_threshold(int8_t dbm) { rssi_threshold_ = dbm; }
 
-  // Enable or disable the packet-absence recoveries.  Should be set true only
-  // when at least one physical RF sensor is configured — without one, long
-  // stretches of silence are normal and recovering from them, up to rebooting,
-  // would be pointless.  The chip and capture checks always run.
+  // Turn on the recoveries for missing packets.  Only with a physical sensor: otherwise silence is normal.  The chip
+  // and capture checks always run.
   void set_packet_watchdog_enabled(bool enabled) { packet_watchdog_enabled_ = enabled; }
 
   // Add an enrolled physical sensor to the missed-heartbeat check.  Call before
@@ -168,9 +146,8 @@ class CC1101Receiver {
   };
   // Forward a packet to Home Assistant (rf_direct_queue) and the panel.
   void forward_(uint32_t serial, uint8_t status, int8_t rssi);
-  // Forward the final state of any burst that ended on a different state
-  // from the one forwarded at its start.  Returns the time until the next
-  // pending tail is due, in us, or -1 if none is pending.
+  // Send on the last state of a burst if it differs from the first.  Returns the time until the next one is due, in
+  // us, or -1.
   int64_t flush_burst_tails_(int64_t now);
   DedupeEntry dedupe_history_[K_DEDUPE_HISTORY_SIZE]{};
   uint8_t dedupe_idx_{0};

@@ -42,47 +42,25 @@
 #include <cstdint>
 
 namespace esphome::alarm_panel {
-// Sensor interface base classes are defined in sensor_interfaces.h so
-// that translation units which call ->process() can include that header
-// without pulling in the full ESPHome component tree.
 
-// -----------------------------------------------------------------------
-// VistaESPHome
+// The ESPHome component.  It holds the YAML configuration, registers the services, publishes to Home Assistant and
+// runs the tasks.  The work is done by:
 //
-// ESPHome component shell.  Owns the five collaborator objects and wires
-// them together during setup().  All substantive logic has moved into the
-// collaborators; this class is now a thin coordinator responsible only for:
+//   vistabus_: the bus driver (honeywell-ecp-bus)
+//   zones_: zone state and sensors, emulated zones
+//   partitions_: partition state and sensors
+//   cmd_: arm, disarm and key commands
+//   aui_: touchscreen protocol: clock, zone faults, keys
+//   dispatcher_: decodes packets and calls the others; created in setup(), once they are configured
 //
-//   - Holding configuration supplied by the YAML / generated code before
-//     setup() is called (access code, TTL, partition/keypad assignments,
-//     RFR emulation, AUI address, etc.).
-//   - Registering ESPHome services and forwarding calls to collaborators.
-//   - Publishing initial sensor states at startup.
-//   - Running the receive-queue FreeRTOS task.
-//   - Checking the connection watchdog in update().
-//
-// Collaborator ownership:
-//   vistabus_     — VistaBus      (hardware UART abstraction)
-//   zones_        — ZoneManager   (zone state + RF heartbeats)
-//   partitions_   — PartitionManager (partition state machine + sensors)
-//   cmd_          — CommandWriter  (all outbound panel commands)
-//   aui_          — AUIManager     (AUI clock sync + zone-fault queries)
-//   dispatcher_   — PacketDispatcher* (created in setup(); owned via ptr
-//                   so construction can be deferred until all collaborators
-//                   are fully configured)
-// -----------------------------------------------------------------------
+// Data flow: the bus task and monitor task fill receiveQueue; process_receive_queue_ takes each packet to the
+// dispatcher; the managers record new sensor values; loop() publishes them.
 class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
  public:
-  // -------------------------------------------------------------------
-  // Construction
-  // -------------------------------------------------------------------
+  // --- Construction ---
   VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int monitor_tx_pin, int uartnum2);
 
-  // -------------------------------------------------------------------
-  // Pre-setup configuration setters
-  //
-  // All called by generated ESPHome code before setup().
-  // -------------------------------------------------------------------
+  // --- Configuration, set by the generated code before setup() ---
 
   void set_access_code(const char *ac) { cmd_.set_access_code(ac); }
   void set_quick_arm(bool qa) { cmd_.set_quick_arm(qa); }
@@ -119,10 +97,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   }
 
 #ifdef CC1101_RECEIVER
-  // Called from generated YAML code when cc1101_* pins are configured.
-  // Must be called before setup() — stores pin numbers for begin() call.
-  // rf_receiver_emulation must also be true in YAML; the CC1101 acts as
-  // the hardware source for the emulated RF receiver device.
+  // The CC1101 receives for the emulated RF receiver, so rf_receiver_emulation must be on too.
   void init_cc1101(int mosi, int miso, int sck, int csn, int gdo0, int spi_bus) {
     const spi_host_device_t host = (spi_bus == 3) ? SPI3_HOST : SPI2_HOST;
     cc1101_receiver_ = new CC1101Receiver(vistabus_, mosi, miso, sck, csn, gdo0, host);
@@ -143,11 +118,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   }
 #endif
 
-  // -------------------------------------------------------------------
-  // Partition / keypad configuration
-  //
-  // Must be called before initialize_partition_sensors().
-  // -------------------------------------------------------------------
+  // --- Partitions; call before initialize_partition_sensors() ---
 
   void set_partition_keypad(uint8_t partition_id, uint8_t keypad_addr) {
     partitions_.add_partition(partition_id, keypad_addr);
@@ -157,11 +128,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   // register_*() sensor call.  Allocates the per-partition sensor vectors.
   void initialize_partition_sensors() { partitions_.initialize_sensor_vectors(); }
 
-  // -------------------------------------------------------------------
-  // Sensor registration
-  //
-  // Forwarded to the appropriate collaborator.
-  // -------------------------------------------------------------------
+  // --- Sensor registration ---
 
   void register_zone(VistaEcpBinarySensor *sensor, uint8_t partition_number, uint8_t zone_number, uint32_t rf_serial,
                      uint8_t rf_loop, bool emulated) {
@@ -200,9 +167,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
 
   void register_expander(uint8_t zone) { vistabus_.add_emulated_expander(zone); }
 
-  // -------------------------------------------------------------------
-  // ESPHome component lifecycle
-  // -------------------------------------------------------------------
+  // --- ESPHome component lifecycle ---
 
   float get_setup_priority() const override { return setup_priority::LATE; }
   void setup() override;
@@ -211,19 +176,11 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   void dump_config() override;
   void stop();
 
-  // -------------------------------------------------------------------
-  // Status accessor
-  // -------------------------------------------------------------------
+  // --- Status accessor ---
 
   bool connected() const { return vistabus_.connected(); }
 
-  // -------------------------------------------------------------------
-  // Direct zone control — callable from ESPHome YAML lambdas
-  //
-  // These mirror the corresponding HA service callbacks so that imported
-  // homeassistant binary_sensor on_press/on_release handlers can drive
-  // emulated zones without going through the HA service round-trip.
-  // -------------------------------------------------------------------
+  // --- For YAML lambdas, same as the services ---
 
   void set_zone_fault(int32_t zone, bool fault) { svc_set_zone_fault_(zone, fault); }
 
@@ -235,19 +192,9 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   }
 
  private:
-  // -------------------------------------------------------------------
-  // ESPHome service callbacks
-  //
-  // Registered in setup() via register_service().  All delegate to cmd_
-  // or aui_ immediately.
-  // -------------------------------------------------------------------
+  // --- Services ---
 
-  // Reject service calls made before setup() has completed (e.g. from an
-  // on_boot lambda or an imported-sensor on_press handler that fires
-  // during boot).  Until VistaBus::begin() runs the bus task is not
-  // draining sendQueue and the emulation modes are not configured, so
-  // such early calls would be silently deferred or dropped.  Logging a
-  // warning and returning makes the misuse visible instead of surprising.
+  // Refuse calls before setup() is done, such as from on_boot: nothing would send them yet.
   bool not_ready_(const char *what) const {
     if (!ready_) {
       ESP_LOGW(TAG, "%s called while the bus is not running — ignored", what);
@@ -262,10 +209,8 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     aui_.request_time_sync();
   }
 
-  // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialized for std::string but not for const std::string &, and it is
-  // declared without a generic definition, so a reference would compile and
-  // then fail to link.
+  // std::string must be taken by value in these callbacks: to_service_arg_type<> is not defined for a reference,
+  // which compiles but fails to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void svc_alarm_keypress_(std::string keys) {
     if (not_ready_("alarm_keypress"))
@@ -275,10 +220,6 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     cmd_.keypress(keys, default_partition_);
   }
 
-  // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialized for std::string but not for const std::string &, and it is
-  // declared without a generic definition, so a reference would compile and
-  // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void svc_alarm_keypress_partition_(std::string keys, int32_t partition) {
     if (not_ready_("alarm_keypress_partition"))
@@ -288,10 +229,6 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     cmd_.keypress(keys, static_cast<int>(partition));
   }
 
-  // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialized for std::string but not for const std::string &, and it is
-  // declared without a generic definition, so a reference would compile and
-  // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void svc_alarm_disarm_(std::string code, int32_t partition) {
     if (not_ready_("alarm_disarm"))
@@ -318,10 +255,6 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     cmd_.arm_away(static_cast<int>(partition));
   }
 
-  // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialized for std::string but not for const std::string &, and it is
-  // declared without a generic definition, so a reference would compile and
-  // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void svc_alarm_trigger_panic_(std::string code, int32_t partition) {
     if (not_ready_("alarm_trigger_panic"))
@@ -329,10 +262,6 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     cmd_.trigger_panic(static_cast<int>(partition), code);
   }
 
-  // std::string must be taken by value here: esphome's to_service_arg_type<> is
-  // specialized for std::string but not for const std::string &, and it is
-  // declared without a generic definition, so a reference would compile and
-  // then fail to link.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   void svc_alarm_trigger_fire_(std::string code, int32_t partition) {
     if (not_ready_("alarm_trigger_fire"))
@@ -343,6 +272,10 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   void svc_set_zone_fault_(int32_t zone, bool fault) {
     if (not_ready_("set_zone_fault"))
       return;
+    if (!zones_.is_emulated(zone)) {
+      ESP_LOGW(TAG, "set_zone_fault: zone %d is not an emulated zone; ignored.", static_cast<int>(zone));
+      return;
+    }
     // Direct fast-path: publish to HA immediately without waiting for
     // the panel's ECP echo (FA expander or FB RF receiver packet).
     zones_.on_zone_direct(static_cast<uint8_t>(zone), fault);
@@ -350,27 +283,22 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
     zones_.send_emulated_fault(static_cast<uint8_t>(zone), fault, vistabus_);
   }
 
-  // Sends an RF supervision heartbeat for the given virtual RF zone,
-  // encoding the current fault state in the status byte alongside the
-  // supervision bit.  Resets the internal heartbeat timer regardless of
-  // whether external_heartbeat_mode is active.
+  // Send a check-in for an emulated RF zone.
   void svc_set_rf_zone_heartbeat_(int32_t zone, bool fault) {
     if (not_ready_("set_rf_zone_heartbeat"))
       return;
+    if (!zones_.is_emulated(zone)) {
+      ESP_LOGW(TAG, "set_rf_zone_heartbeat: zone %d is not an emulated zone; ignored.", static_cast<int>(zone));
+      return;
+    }
     ESP_LOGI(TAG, "svc_set_rf_zone_heartbeat: zone=%d fault=%d", static_cast<int>(zone), fault);
     zones_.send_rf_heartbeat(static_cast<uint8_t>(zone), fault, vistabus_);
   }
 
 #ifdef DEBUG_RF_INJECT
-  // Debug only (yaml: debug_rf_inject: true).  Hands the panel one RF
-  // message -- this serial, this raw status byte -- through the emulated
-  // receiver, exactly as a relayed CC1101 packet would arrive.  Status bits:
-  // loops 0x80/0x20/0x10/0x40, supervision check-in 0x04, low battery 0x01.
-  // E.g. 0x05 is an idle check-in reporting low battery.
-  //
-  // The panel takes it as genuine: it can fault or restore the zone, and a
-  // check-in resets the panel's supervision timer for that transmitter.
-  // Home Assistant is not updated; the zone follows when the panel reacts.
+  // Debug only (debug_rf_inject: true).  Send the panel one RF message with this serial and status byte: loops
+  // 80/20/10/40, check-in 04, low battery 01.
+  // The panel takes it as real: it can fault or restore the zone, and a check-in resets its supervision timer.
   void svc_debug_send_rf_message_(int32_t serial, int32_t status) {
     if (not_ready_("debug_send_rf_message"))
       return;
@@ -389,24 +317,18 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   }
 #endif
 
-  // -------------------------------------------------------------------
-  // Receive task
-  // -------------------------------------------------------------------
+  // --- Receive task ---
 
   void process_receive_queue_(void *args);
   static void process_receive_queue_task_start(void *args);
 
 #ifdef CC1101_RECEIVER
-  // Dedicated task that drains rf_direct_queue and calls
-  // ZoneManager::on_rf_direct() for an immediate HA publish that
-  // bypasses the panel ECP round-trip.
+  // Applies messages from rf_direct_queue; see the .cpp.
   void rf_direct_task(void *args);
   static void rf_direct_task_start(void *args);
 #endif
 
-  // -------------------------------------------------------------------
-  // Collaborators (owned by value except dispatcher_)
-  // -------------------------------------------------------------------
+  // --- Collaborators (owned by value except dispatcher_) ---
 
   VistaBus vistabus_;
   ZoneManager zones_;
@@ -431,11 +353,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   struct OTAGuard;
   OTAGuard *ota_guard_{nullptr};
 
-  // -------------------------------------------------------------------
-  // Common (non-partition) sensor pointers
-  // Stored here because they are needed to build PacketDispatcher::Config
-  // in setup() and may be set before setup() is called.
-  // -------------------------------------------------------------------
+  // --- Sensors that belong to no partition ---
 
   VistaEcpTextSensor *lrr_sensor_{nullptr};
   VistaEcpTextSensor *rf_sensor_{nullptr};
@@ -445,9 +363,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   uint32_t unrecognized_last_reported_{UINT32_MAX};  // so that the first pass publishes 0
   time::RealTimeClock *rtc_{nullptr};                // see set_time()
 
-  // -------------------------------------------------------------------
-  // Configuration state set before setup()
-  // -------------------------------------------------------------------
+  // --- Configuration state set before setup() ---
 
   int rx_pin_{0};
   int tx_pin_{0};
@@ -463,9 +379,7 @@ class VistaESPHome : public api::CustomAPIDevice, public PollingComponent {
   uint8_t debug_{0};
   int64_t ttl_{30LL * 1000 * 1000};  // 30 s in µs
 
-  // -------------------------------------------------------------------
-  // Runtime state
-  // -------------------------------------------------------------------
+  // --- Runtime state ---
 
   TaskHandle_t process_receive_q_handle_{nullptr};
   int64_t last_connection_check_{0};

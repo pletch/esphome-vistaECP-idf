@@ -10,18 +10,12 @@
 
 #ifdef CC1101_RECEIVER
 
-// Worst-case decoded-chip count: each RMT symbol yields at most 4 chips
-// (two half-symbols × up to 2 chips each), plus a possible leading and trailing
-// pad chip.  num_symbols is bounded by the RMT capture buffer (K_CC1101_RMT_SYMBOLS).
+// At most 4 chips per symbol, plus one of padding at each end.
 static constexpr size_t kMaxChips = K_CC1101_RMT_SYMBOLS * 4 + 2;
 
 static constexpr const char *TAG = "honeywell345";
 
-// ---------------------------------------------------------------------------
-// Standard CRC-16 (Left-Shifting) — matches rtl_433 protocol 70.
-//   Standard poly: 0x8005 (Honeywell 5800-series)
-//   2GIG poly:     0x8050
-// ---------------------------------------------------------------------------
+// CRC-16, left-shifting.  Polynomial 8005 for Honeywell, 8050 for 2GIG.
 static uint16_t crc16(const uint8_t *data, int len, uint16_t poly) {
   uint16_t crc = 0x0000;
   for (int i = 0; i < len; i++) {
@@ -39,14 +33,8 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
   if (num_symbols < 30)
     return pkt;
 
-  // Convert RMT symbol durations into a chip bitstream.
-  // The chip clock is estimated adaptively from the preamble below; 136 µs is the
-  // nominal fallback used when insufficient preamble samples are available.
-  //
-  // The chip buffer is a function-local static reused across calls: this avoids a
-  // per-burst heap allocation (and the long-term fragmentation it causes) without
-  // putting ~2 KB on the task stack.  Safe because honeywell345_parse() is only
-  // ever called from the single CC1101Receiver::rx_task — it is NOT reentrant.
+  // Convert the pulse widths to chips.
+  // Static to keep 2 KB off the task stack, so this is not reentrant; only rx_task calls it.
   static uint8_t chips[kMaxChips];
   size_t chip_count = 0;
   auto push_chip = [&](uint8_t c) {
@@ -54,18 +42,12 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
       chips[chip_count++] = c;
   };
 
-  // If the capture starts with a High signal (level 1), it indicates the RMT
-  // hardware triggered on the first rising edge, missing the initial Low chip
-  // of the Manchester '01' sequence. Prepend a single Low chip to restore phase.
+  // Starting high means the capture missed the low chip of the first pair, so add it back.
   if (num_symbols > 0 && symbols[0].level0 == 1) {
     push_chip(0);
   }
 
-  // Estimate the chip width from individual short pulses in the preamble.
-  // We sample each half-symbol independently and keep only those that fall in the
-  // range of a plausible single chip (70–210 µs covers ±50% of the 136 µs nominal).
-  // Averaging these avoids the bias that paired-symbol averaging introduced when
-  // any preamble symbol happened to contain a 2-chip half.
+  // Estimate the chip width from the short pulses of the preamble: 136 us nominal, 70-210 us accepted.
   float tuned_clock = 136.0f;
   uint32_t preamble_sum = 0;
   int preamble_count = 0;
@@ -84,11 +66,7 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
     ESP_LOGV(TAG, "Tuned chip clock: %.2f us (from %d samples)", tuned_clock, preamble_count);
   }
 
-  // Convert each RMT duration to chips using a per-pulse binary threshold
-  //
-  // At this baud rate a single RMT segment is ALWAYS either 1 chip or 2 chips —
-  // never more.  Classifying each duration independently against a 1.5× threshold
-  // means errors are bounded to a single segment.
+  // A pulse is always 1 or 2 chips, so one threshold at 1.5 chips tells them apart.
   const uint32_t threshold = (uint32_t) (tuned_clock * 1.5f + 0.5f);
   for (size_t i = 0; i < num_symbols; i++) {
     int n0 = (symbols[i].duration0 >= threshold) ? 2 : 1;
@@ -113,9 +91,7 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
   }
   ESP_LOGV(TAG, "Processing %zu chips...", chip_count);
 
-  // Log raw chip bitstream for debugging (up to 256 chips).
-  // ESP_LOGV compiles away below VERBOSE but the 256-iteration loop and the
-  // 257-byte stack buffer do not, so guard the whole block.
+  // The loop would run even where ESP_LOGV compiles to nothing.
 #if defined(ESPHOME_LOG_LEVEL) && ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_VERBOSE
   {
     size_t to_print = chip_count > 256 ? 256 : chip_count;
@@ -192,10 +168,7 @@ HoneywellPacket honeywell345_parse(const rmt_symbol_word_t *symbols, size_t num_
           ecp |= 0x20;  // Loop 2
         if (ev & 0x10)
           ecp |= 0x10;  // Loop 3
-        // Low battery goes to bit 0 on the ECP side, not bit 1.  With 0x02
-        // the panel accepted every message and never registered a low
-        // battery; a check-in carrying 0x01 brought up "LOBAT 13" within a
-        // second (VISTA-20P rev 10).
+        // Bit 0: a VISTA-20P (rev 10) shows "LOBAT" for 01 and ignores 02.
         if (ev & 0x08)
           ecp |= 0x01;  // Low battery
         if (ev & 0x04)

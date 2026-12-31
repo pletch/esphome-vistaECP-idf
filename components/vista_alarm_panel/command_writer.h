@@ -16,55 +16,27 @@
 #include <cstdint>
 
 namespace esphome::alarm_panel {
-// -----------------------------------------------------------------------
-// CommandWriter
+// Turns arm, disarm, bypass and key requests into key sequences for the panel.
 //
-// Owns all outbound panel commands: arming, disarming, zone bypass, and
-// raw keypress forwarding.  This is the only class that calls
-// VistaBus::write — all other classes interact with the bus read-side
-// only, or through VistaBus::writedirect (used by AUIManager).
-//
-// Lifecycle:
-//   Constructed once during VistaESPHome::setup(), after VistaBus and
-//   PartitionManager are initialized.  set_access_code() and
-//   set_quick_arm() must be called before any arm/disarm method is used.
-//
-// Thread safety:
-//   All public methods are intended to be called from the
-//   processReceiveQueue FreeRTOS task or from ESPHome service callbacks,
-//   both of which run on the same core.  If you introduce multi-core
-//   calling patterns, add a mutex around bus_.write().
-// -----------------------------------------------------------------------
+// Called from the main loop (service calls) and from the receive task (the "hit *" acknowledgment).  It keeps no
+// state between calls, and the queues it writes to are safe to use from both.
 class CommandWriter {
  public:
-  // -------------------------------------------------------------------
-  // Construction
-  // -------------------------------------------------------------------
+  // --- Construction ---
 
-  // Both references must outlive this object.
-  // PartitionManager is held as const& because CommandWriter only
-  // reads partition state (address, sequence, armed flag); it never
-  // modifies it.
+  // Both must outlive this object.
   CommandWriter(VistaBus &bus, const PartitionManager &partitions) : bus_(bus), partitions_(partitions) {}
 
   // Non-copyable, non-movable — holds references.
   CommandWriter(const CommandWriter &) = delete;
   CommandWriter &operator=(const CommandWriter &) = delete;
 
-  // -------------------------------------------------------------------
-  // Configuration — call during setup before any command method
-  // -------------------------------------------------------------------
+  // --- Configuration — call during setup before any command method ---
 
-  // Stored access code, used when the caller does not supply one.  A
-  // supplied code that is not 4 digits is refused.  Must point to a
-  // null-terminated string that remains valid for the lifetime of
-  // this object (typically a string literal or a member of
-  // VistaESPHome).
+  // Code used when the caller gives none.  The string must outlive this object.
   void set_access_code(const char *code) { access_code_ = code; }
 
-  // When true, arming commands are sent as "#N" (quick-arm) without
-  // an access code prefix.  Disarm always requires a code regardless
-  // of this setting.
+  // Arm with "#N" instead of a code.  Disarming always needs one.
   void set_quick_arm(bool enabled) { quick_arm_ = enabled; }
 
   // When true (the default), disarm() without a code is refused.  When
@@ -75,117 +47,55 @@ class CommandWriter {
   // virtual keypad (keys_from_aui).  aui must outlive this object.
   void set_aui_keys(AUIManager *aui) { aui_keys_ = aui; }
 
-  // -------------------------------------------------------------------
-  // Arm commands
-  //
-  // partition_id — logical partition number (1–8).
-  // code         — 4-digit numeric access code.  If empty, the stored
-  //                access_code_ is used instead; if malformed, the
-  //                command is refused.  If quick_arm_ is true the code
-  //                is not needed and may be omitted.
-  //
-  // All arm methods silently return false and log a warning if the
-  // partition is already armed, to avoid re-arming a live panel.
-  // Returns true if the command was enqueued successfully on the bus.
-  // -------------------------------------------------------------------
+  // --- Arming ---
+  // An empty code means the stored one; a malformed one is refused.  With quick arm none is needed.  Nothing is sent
+  // if the partition is already armed.  These return true if the keys were queued.
 
   bool arm_away(int partition_id, const std::string &code = "");
   bool arm_stay(int partition_id, const std::string &code = "");
   bool arm_night(int partition_id, const std::string &code = "");
   bool arm_instant(int partition_id, const std::string &code = "");
 
-  // -------------------------------------------------------------------
-  // Disarm
-  //
-  // Always requires a valid 4-digit code.  quick_arm_ has no effect.
   // An empty code is refused unless set_require_disarm_code(false).
-  // Returns true if the command was enqueued successfully.
-  // -------------------------------------------------------------------
 
   bool disarm(int partition_id, const std::string &code);
 
-  // -------------------------------------------------------------------
-  // Bypass commands
-  //
-  // bypass_zone  — sends code + "6#", entering bypass mode so the
-  //                user can select which zones to bypass interactively.
-  // quick_bypass — sends code + "600", bypassing all currently open
-  //                zones at once.
-  // Both require a valid 4-digit code.
-  // -------------------------------------------------------------------
+  // bypass_zone() sends code + "6#", to pick zones on the keypad; quick_bypass() sends code + "600", which bypasses
+  // every open zone.
 
   bool bypass_zone(int partition_id, const std::string &code);
   bool quick_bypass(int partition_id, const std::string &code);
 
-  // -------------------------------------------------------------------
-  // Emergency triggers
-  //
-  // These do not require an access code on Honeywell Vista panels.
-  // The code parameter is accepted for API symmetry with ESPHome
-  // service callbacks but is ignored.
-  //
-  // trigger_fire  — sends the two-key fire sequence ("AF").
-  // trigger_panic — sends the two-key panic sequence ("AM").
-  // -------------------------------------------------------------------
+  // Emergency keys: "AF" for fire, "AM" for panic.  They need no code; the parameter is ignored.
 
   bool trigger_fire(int partition_id, const std::string &code = "");
   bool trigger_panic(int partition_id, const std::string &code = "");
 
-  // -------------------------------------------------------------------
-  // Raw keypress
+  // Send keys (up to 24) as they are, except for these single letters:
+  //   A arm_away, S arm_stay, N arm_night, I arm_instant, D disarm, B bypass_zone, Y quick_bypass
   //
-  // Forwards an arbitrary key string to the specified partition's
-  // keypad address.  Single-character command aliases are intercepted
-  // and routed to the appropriate named method:
-  //
-  //   "A" → arm_away      "S" → arm_stay      "N" → arm_night
-  //   "I" → arm_instant   "D" → disarm        "B" → bypass_zone
-  //   "Y" → quick_bypass
-  //
-  // NOTE: "F" (trigger_fire) and "P" (trigger_panic) aliases exist in
-  // the source but are disabled by default.  They immediately summon
-  // emergency services and must not fire accidentally.  To enable them,
-  // uncomment the corresponding lines in command_writer.cpp.
-  //
-  // All other strings are sent verbatim.  Maximum payload is 24 bytes
-  // (the VistaBus send-packet limit).
-  //
-  // code is forwarded to the intercepted methods when applicable; it
-  // is ignored for verbatim sends.
-  // Returns true if the command was enqueued successfully.
-  // -------------------------------------------------------------------
+  // F (fire) and P (panic) are disabled in the source, because they call the emergency services at once.
 
   bool keypress(const std::string &keys, int partition_id, const std::string &code = "");
 
  private:
-  // -------------------------------------------------------------------
-  // Internal helpers
-  // -------------------------------------------------------------------
+  // --- Internal helpers ---
 
-  // Validate and resolve the effective 4-digit code into resolved_out.
-  // Uses supplied, or access_code_ if supplied is empty.
-  // resolved_out receives exactly 4 chars with NO null terminator.
-  // Returns false and logs if that code is not 4 digits.
+  // Pick the code to use; see the .cpp.
   bool resolve_code_(const std::string &supplied, char resolved_out[4]) const;
 
-  // Validate the partition id and look up its keypad address and
-  // current sequence counter.  Returns false and logs if the partition
-  // is unknown or its address is out of the valid range (1–23, 31).
+  // Keypad address and sequence of a partition.  False if it is unknown or its address is not 1-23 or 31.
   bool resolve_partition_(int partition_id, uint8_t &addr_out, uint8_t &seq_out) const;
 
   // Write raw bytes to the bus and log the outcome.
   // data is not null-terminated; size is the exact byte count.
   bool send_keys_(const char *data, int size, int partition_id, uint8_t addr, uint8_t seq) const;
 
-  // Assemble a 4-byte code + suffix into a single buffer and send it.
-  // code[4] has no null terminator.  suffix is suffix_len bytes long.
-  // Fixes the strncpy/null-terminator hazard present in the original.
+  // Send a code followed by 'suffix'.  code[4] has no terminator.
   bool send_code_plus_keys_(const char code[4], const char *suffix, int suffix_len, int partition_id, uint8_t addr,
                             uint8_t seq) const;
 
-  // -------------------------------------------------------------------
-  // Member data
-  // -------------------------------------------------------------------
+  // --- Member data ---
 
   VistaBus &bus_;                       // sole writer to the panel bus
   const PartitionManager &partitions_;  // read-only: address, sequence, armed state

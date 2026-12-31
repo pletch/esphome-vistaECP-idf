@@ -18,9 +18,7 @@
 namespace esphome::alarm_panel {
 static constexpr const char *TAG = "vista-partition";
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
+// --- Setup ---
 
 void PartitionManager::add_partition(uint8_t partition_id, uint8_t keypad_addr) {
   Partition p;
@@ -46,9 +44,7 @@ int PartitionManager::index_for_partition_(uint8_t partition_id) const {
   return -1;
 }
 
-// ---------------------------------------------------------------------------
-// Sensor registration
-// ---------------------------------------------------------------------------
+// --- Sensor registration ---
 
 void PartitionManager::register_text_sensor(VistaEcpTextSensor *sensor, uint8_t partition_number, const char *type) {
   // Resolve to the vector index rather than assuming partition_number - 1.
@@ -114,9 +110,7 @@ void PartitionManager::register_status_sensor(VistaEcpBinarySensor *sensor, uint
   ESP_LOGI(TAG, "Registered status sensor '%s' for partition %d.", type, partition_number);
 }
 
-// ---------------------------------------------------------------------------
-// Initial state broadcast
-// ---------------------------------------------------------------------------
+// --- Initial state broadcast ---
 
 void PartitionManager::publish_initial_states() {
   const LightStates zero{};
@@ -134,9 +128,7 @@ void PartitionManager::publish_initial_states() {
     bat_sensor_->process(false);
 }
 
-// ---------------------------------------------------------------------------
-// Sequence tracking
-// ---------------------------------------------------------------------------
+// --- Sequence tracking ---
 
 void PartitionManager::on_keypad_ack(uint8_t raw_f6_addr_byte) {
   // The raw F6 address byte encodes the keypad in the lower nibble.
@@ -168,10 +160,7 @@ bool PartitionManager::is_armed(int partition_id) const {
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// Core update path — called by PacketDispatcher for every F7 (or assembled
-// legacy SE equivalent). Returns the kpi of the updated partition, or -1.
-// ---------------------------------------------------------------------------
+// --- Updates from the panel ---
 
 void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneManager &zones, int64_t ttl) {
   for (size_t kpi = 0; kpi < partitions_.size(); kpi++) {
@@ -189,10 +178,8 @@ void PartitionManager::on_partition_status(uint8_t partition, bool alarm, ZoneMa
     if (ps.last_alarm_frame_time == 0)
       continue;  // no hold to end
 
-    // The panel has reset the alarm.  Ending the hold here rather than at
-    // the next keypad frame saved up to a rotation step: 4.5 s in the
-    // burglary test.  Republish from the last keypad frame's lights with
-    // the alarm off; refresh() then clears the zones' alarm flags.
+    // The panel has reset the alarm.  End the hold now rather than at the next keypad frame, up to one rotation step
+    // (4.5 s seen) later.
     ESP_LOGI(TAG, "Partition %d: alarm cleared (panel partition status reports no alarm).", part.partition);
     ps.last_alarm_frame_time = 0;
     ps.quiet_prompt_count = 0;
@@ -273,24 +260,12 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   }
   part.partition_state.last_beeps = flags.beeps;
 
-  // --- Zone state updates via ZoneManager ---
-  //
-  // All mutation goes through ZoneManager's own accessors, each of
-  // which takes zone_mutex_ internally.  Writing through a raw Zone*
-  // returned by get_zone() would leave half of these updates outside
-  // the lock that serializes zones_ against rf_direct_task.
-  //
-  // A number with no zone slot (above 255, e.g. an 800-series device
-  // number on a commercial panel) becomes 0, which matches no registered
-  // zone, so the updates below leave every zone alone.  A plain cast
-  // would have wrapped 970 onto zone 202.
+  // Zone events go through ZoneManager's methods, which take its lock; never write through a Zone*.  A number above
+  // 255 has no zone slot and becomes 0, which matches none.
   const uint8_t zone_no = (flags.zone >= 1 && flags.zone <= 255) ? static_cast<uint8_t>(flags.zone) : 0;
 
-  // "FIRE nn": byte 7 bit 0x20 marks the displayed zone as a fire zone in
-  // alarm (upstream's fireZone).  It is handled as an alarm on that zone,
-  // and, like "ALARM nn", kept out of the fault and bypass branches below:
-  // the display repeats until the fire alarm is silenced, so reading it
-  // as a fault would hold the zone open long after the detector cleared.
+  // "FIRE nn" is an alarm on that zone, not a fault: the display repeats it until the alarm is silenced, long after
+  // the detector has cleared.
   const bool zone_fire = flags.fire_zone && !flags.system_flag;
 
   // Check status
@@ -298,19 +273,12 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     zones.set_zone_check(zone_no, true);
     // Assign partition to zone if not yet known.
     zones.assign_partition(zone_no, part.partition);
-    // Refresh the TTL timestamp every cycle the zone is still reported
-    // checked — not just on the initial transition — so the zone does
-    // not expire while the panel is actively reporting it.
+    // Every time, not only on the change, so that the zone does not expire meanwhile.
     zones.touch_zone_time(zone_no);
   }
 
-  // Alarm status.  "ALARM 08 FLOOD" names the zone in alarm, but nothing
-  // used to record it: set_zone_alarm() had no caller, so the panel's
-  // Alarm sensor went on and the zone itself showed nothing.  This marks
-  // the zone (text sensor prefix "A"); refresh() clears it when the
-  // alarm light goes off.  The binary sensor is deliberately left to the
-  // fault sources -- the display holds "ALARM 08" until the alarm is
-  // reset, long after the zone itself may have restored.
+  // "ALARM nn" marks the zone as in alarm ("A" in its text); refresh() clears it with the alarm light.  It does not
+  // open the zone, which may have restored long before the alarm is reset.
   if ((flags.alarm || zone_fire) && !flags.check && !flags.program_mode) {
     zones.set_zone_alarm(zone_no, true);
     zones.assign_partition(zone_no, part.partition);
@@ -319,23 +287,13 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // Fault status (only when no complicating flags are active)
   const bool armed = flags.instant || flags.armed_away || flags.armed_stay || flags.night;
   if (flags.low_battery && !flags.system_flag && !flags.program_mode) {
-    // "LOBAT 13 KITCHEN": the panel naming a transmitter with a low
-    // battery, not a fault.  Read as a fault, it opened the zone on every
-    // such frame for refresh() to clear again at once (the panel stays
-    // Ready) -- 70 times in nine minutes.  Upstream handles it this way.
-    //
-    // Noted whatever the arming or alarm state: the panel keeps showing
-    // LOBAT while armed (byte 7 C0, armed stay + low battery) and in alarm,
-    // and the bit comes only with that message.  Inside the fault branch
-    // below, which skips armed frames, the flag lapsed mid-alarm while the
-    // display still named the zone every 8 s.
+    // "LOBAT nn" names a transmitter with a low battery, not a fault.  Noted while armed or in alarm too, since the
+    // panel keeps showing it then.
     zones.note_panel_lowbat(zone_no);
     zones.assign_partition(zone_no, part.partition);
   } else if (!flags.system_flag && !flags.check && !flags.bypass && !flags.alarm && !zone_fire && !flags.program_mode &&
              !armed) {
-    // Whether the display may open the zone -- not once the panel pushes
-    // its fault map, nor just after a direct report -- is ZoneManager's
-    // call; see ZoneManager::ZoneSource.
+    // ZoneManager decides whether the display may open the zone; see ZoneSource.
     zones.report_display_fault(zone_no);
   }
 
@@ -353,17 +311,11 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // --- Derive current light and system states ---
   LightStates current = decode_light_states_(flags);
 
-  // Hold the alarm light across a rotating display.  With a fire alarm and
-  // a low battery both pending, the keypad alternated "FIRE 16" (alarm flag
-  // set) and "LOBAT 13" (clear) every 4 s, and the partition Alarm sensor
-  // -- and the zone's AL flag, which refresh() clears with the light --
-  // flipped with every frame.  So an alarm frame starts a hold, which ends
-  // on the first of:
-  //   - the F8 partition status frame reporting no alarm (RIS panels),
-  //     which ends it at once -- see on_partition_status();
-  //   - the keypad display going round without the alarm (see below);
-  //   - the TTL since the last alarm frame, which upstream (Dilbert66) uses
-  //     on its own (30 s).
+  // Hold the alarm light while the display rotates: with a fire alarm and a low battery pending, only every other
+  // frame carries the alarm flag.  The hold ends on the first of:
+  //   - the F8 partition status reporting no alarm; see on_partition_status()
+  //   - the display going round without the alarm, see below
+  //   - the TTL since the last alarm frame
   PartitionState &ps = part.partition_state;
   if (current.alarm && ps.last_alarm_frame_time == 0 && ps.f8_clear_time != 0 &&
       now - ps.f8_clear_time < K_F8_CLEAR_GUARD_US) {
@@ -381,14 +333,9 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
     if (now - ps.last_alarm_frame_time >= ttl) {
       reason = "TTL";
     } else {
-      // The display has gone round without the alarm message when either
-      //   - a text comes back after a different one was shown in between
-      //     (a rotation of several messages), or
-      //   - one text has filled K_ALARM_STEADY_MIN_FRAMES frames in a row
-      //     over K_ALARM_STEADY_MIN_US (the display has settled on it).
-      // Time alone is not enough: a keypress makes the panel resend the
-      // current text, which during a FIRE 16 / LOBAT 13 rotation gave two
-      // LOBAT frames 3.4 s apart with the alarm still due next.
+      // The display has gone round without the alarm when a text comes back after a different one, or when one text
+      // has filled K_ALARM_STEADY_MIN_FRAMES frames over K_ALARM_STEADY_MIN_US.  Time alone is not enough: a keypress
+      // makes the panel resend the current text.
       int i = 0;
       for (; i < ps.quiet_prompt_count; i++) {
         if (strncmp(ps.quiet_prompts[i], flags.prompt1, 16) == 0)
@@ -430,10 +377,7 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   // Refresh zone sensors (clears stale open/bypass/alarm states)
   zones.refresh(part.partition, current, ttl);
 
-  // --- Battery / low-battery time tracking ---
-  // While any partition is armed the hold does not run: it restarts from
-  // disarm, so a low battery reported going into arming stays on through
-  // the armed period whether or not the panel keeps showing it.
+  // The low-battery hold does not run while any partition is armed: it starts over at disarm.
   bool any_armed = current.armed;
   for (const auto &p : partitions_)
     any_armed = any_armed || p.partition_state.previous_light_states.armed;
@@ -464,16 +408,12 @@ int PartitionManager::process_status_flags(const StatusFlags &flags, ZoneManager
   return static_cast<int>(kpi);
 }
 
-// ---------------------------------------------------------------------------
-// Private helpers
-// ---------------------------------------------------------------------------
+// --- Private helpers ---
 
 LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) const {
   LightStates s;
 
-  // Start from a known baseline each call — nothing carries over from last
-  // tick except ac and bat, which are held in current_ac_state_ and
-  // current_bat_state_.
+  // Only AC and battery carry over from the last frame.
   s.ac = current_ac_state_;
   s.ready = flags.ready;
   s.chime = flags.chime;
@@ -481,10 +421,8 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
   s.check = flags.check;
   s.instant = flags.instant;
   s.alarm = flags.alarm || flags.in_alarm;
-  // The fire bit (byte 7, 0x01) is the fire alarm sounding: Silence drops
-  // it.  The panel still shows "FIRE 95" with the fire-zone bit (0x20) set,
-  // and Ready, until a second code entry clears it, so either bit keeps
-  // the Fire light on (December 2026 capture).
+  // The fire bit goes off when the alarm is silenced, but the panel still shows "FIRE nn" until it is cleared, so the
+  // fire-zone bit counts too.
   s.fire = flags.fire || (flags.fire_zone && !flags.system_flag);
 
   if (flags.armed_away || flags.armed_stay) {
@@ -510,11 +448,8 @@ LightStates PartitionManager::decode_light_states_(const StatusFlags &flags) con
 }
 
 SysState PartitionManager::decode_system_state_(const StatusFlags &flags, const LightStates &lights) const {
-  // lights.fire covers a silenced fire alarm, which the panel shows as
-  // Ready: without it the status went to disarmed with "FIRE 95" still up.
-  // A silenced burglary or panic alarm needs nothing here: its frames are
-  // neither Ready nor armed, so the status is not republished until the
-  // alarm is cleared.
+  // lights.fire covers a silenced fire alarm, which the panel shows as Ready.  A silenced burglary alarm is neither
+  // Ready nor armed, so its status stays until it is cleared.
   if (flags.fire || flags.in_alarm || lights.fire)
     return SysState::TRIGGERED;
 

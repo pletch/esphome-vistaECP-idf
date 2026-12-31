@@ -44,21 +44,15 @@ int8_t ZoneManager::fetch_rssi(uint32_t serial) const {
 }
 #endif
 
-// RAII mutex guard — takes the semaphore on construction, gives on destruction.
-// Handles all early-return paths in methods that access zones_.
-//
-// Publishing a zone under this lock is safe: process() only records the value
-// for the main loop (loop_publisher.h), so no automation can run here and
-// re-enter the component while the lock is held.
+// Takes the mutex for a scope.  Publishing under it is safe: process() only records the value for the main loop
+// (loop_publisher.h), so no automation can re-enter here.
 struct ZoneMutexGuard {
   SemaphoreHandle_t sem;
   explicit ZoneMutexGuard(SemaphoreHandle_t s) : sem(s) { xSemaphoreTake(sem, portMAX_DELAY); }
   ~ZoneMutexGuard() { xSemaphoreGive(sem); }
 };
 
-// ---------------------------------------------------------------------------
-// Construction / destruction
-// ---------------------------------------------------------------------------
+// --- Construction / destruction ---
 
 ZoneManager::ZoneManager() {
   zone_mutex_ = xSemaphoreCreateMutex();
@@ -72,9 +66,7 @@ ZoneManager::~ZoneManager() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
+// --- Internal helpers ---
 
 // Translate an rfloop number (1–4) into the bit mask used in RF status bytes.
 static uint8_t rfloop_to_mask(uint8_t rfloop) {
@@ -92,15 +84,8 @@ static uint8_t rfloop_to_mask(uint8_t rfloop) {
   }
 }
 
-// Publish both sensors for a zone based on its current state flags.
-// Text sensor format: [B|A|""][T|O|C][L|""]
-//   B = bypassed, A = alarm, T = trouble/check, O = open, C = closed, L = low battery
-// Binary sensor: true when zone is open OR in check/trouble state.
-// refresh() calls this for every active zone on every F7.  Only changes
-// reach Home Assistant: ESPHome's binary sensor drops a state equal to its
-// current one, and the text sensor is sent through process_if_changed().
-// Re-sending unchanged values did not resync anything -- the binary sensor
-// discarded them, and the API sends every entity's state on reconnect.
+// Publish both sensors from the zone's flags; unchanged values are dropped further on.
+// Text: [B|A][T|O|C][L], for bypassed or alarm, then trouble, open or closed, then low battery.
 void ZoneManager::publish_zone_(Zone *zt) {
   if (zt->text_sensor != nullptr) {
     // Fault/open/closed status character
@@ -115,10 +100,8 @@ void ZoneManager::publish_zone_(Zone *zt) {
   }
 
   if (zt->binary_sensor != nullptr)
-    // Open (or, in the F7-only fallback, in alarm) -- not check.  A check
-    // is a trouble such as a case tamper: a 5800PIR with its cover off for
-    // a battery change read as motion for 80 s.  The trouble still shows as
-    // "T" on the text sensor, "CK" in the zone status, and on Trouble.
+    // Not on for check: a tamper is not an opening (a 5800PIR with its cover off read as motion).  Trouble shows as
+    // "T" in the text and "CK" in the zone status.
     zt->binary_sensor->process(zt->open || (zt->alarm && alarm_counts_as_open_));
 }
 
@@ -151,9 +134,10 @@ void ZoneManager::publish_zone_status_if_changed_() {
   previous_zone_status_ = status_msg;
 }
 
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
+// --- Registration ---
+
+// Only an emulated RF zone needs check-ins from us; a real sensor sends its own.
+static bool needs_heartbeat(uint32_t rf_serial, bool emulated) { return rf_serial != 0 && emulated; }
 
 void ZoneManager::register_zone(VistaEcpBinarySensor *sensor, uint8_t partition, uint8_t zone_number,
                                 uint32_t rf_serial, uint8_t rf_loop, bool emulated) {
@@ -165,6 +149,7 @@ void ZoneManager::register_zone(VistaEcpBinarySensor *sensor, uint8_t partition,
       z.rfserial = rf_serial;
       z.rfloop = rf_loop;
       z.emulated = emulated;
+      z.rfnext_hb = needs_heartbeat(rf_serial, emulated) ? 1 : 0;
       ESP_LOGI(TAG, "Updated binary sensor for zone %d  rfserial:%" PRIu32 "  rfloop:%d", z.zone, z.rfserial, z.rfloop);
       return;
     }
@@ -178,17 +163,7 @@ void ZoneManager::register_zone(VistaEcpBinarySensor *sensor, uint8_t partition,
   z.rfserial = rf_serial;
   z.rfloop = rf_loop;
   z.emulated = emulated;
-  // Physical CC1101 zones rely on the sensor's own heartbeats forwarded
-  // by CC1101Receiver; the internal timer is only needed for emulated zones
-  // (which have no physical sensor).  Disabling it for physical zones also
-  // ensures rf_messages always shows RSSI for registered zones (the FB
-  // heartbeat always originates from a CC1101 decode, so the RSSI cache
-  // is populated before on_rf_zone_packet runs).
-#ifdef CC1101_RECEIVER
-  z.rfnext_hb = (rf_serial != 0 && !emulated) ? 0 : 1;
-#else
-  z.rfnext_hb = 1;  // non-zero sentinel: heartbeat timer not yet initialized
-#endif
+  z.rfnext_hb = needs_heartbeat(rf_serial, emulated) ? 1 : 0;
   z.active = true;
   zones_.push_back(z);
 
@@ -228,9 +203,7 @@ void ZoneManager::register_zone_text(VistaEcpTextSensor *sensor, uint8_t partiti
   ESP_LOGI(TAG, "Registered zone %d (text sensor only)", zone_number);
 }
 
-// ---------------------------------------------------------------------------
-// Zone text sensor (separate from per-zone sensors)
-// ---------------------------------------------------------------------------
+// --- Zone text sensor (separate from per-zone sensors) ---
 
 void ZoneManager::register_zone_status_sensor(VistaEcpTextSensor *sensor) { zone_status_sensor_ = sensor; }
 
@@ -243,10 +216,7 @@ ZoneManager::Zone *ZoneManager::get_zone(uint16_t zone_number) {
 }
 
 ZoneManager::Zone *ZoneManager::get_zone_by_rf_serial(uint32_t serial) {
-  // serial 0 is the sentinel for "hardwired zone" (Zone::rfserial default).
-  // A real RF device never has serial 0, so reject it here — otherwise a
-  // corrupted serial-0 RF packet would match and overwrite the first
-  // hardwired zone's state.
+  // Serial 0 marks a hardwired zone, so a corrupted packet with it must not match one.
   if (serial == 0)
     return nullptr;
   for (auto &z : zones_) {
@@ -256,17 +226,8 @@ ZoneManager::Zone *ZoneManager::get_zone_by_rf_serial(uint32_t serial) {
   return nullptr;
 }
 
-// ---------------------------------------------------------------------------
-// Individual state setters
-// These are called by PartitionManager::process_status_flags() when it
-// decodes zone-level events from F7 status bytes.  Each setter guards
-// against redundant transitions and publishes immediately on change.
-// ---------------------------------------------------------------------------
+// --- State setters ---
 
-// Common guard+lookup for set_zone_* methods.  Returns a pointer to the
-// zone only if the flag at 'field' needs to change; returns nullptr if
-// the zone is missing, inactive, or already in the requested state.
-// Caller must hold zone_mutex_.
 ZoneManager::Zone *ZoneManager::zone_if_flag_differs_(uint8_t zone_number, bool Zone::*field, bool value) {
   Zone *z = get_zone(zone_number);
   if (z == nullptr || !z->active)
@@ -290,9 +251,7 @@ void ZoneManager::assign_partition(uint8_t zone_number, uint8_t partition) {
     z->partition = partition;
 }
 
-// ---------------------------------------------------------------------------
-// Source precedence -- see ZoneSource in zone_manager.h
-// ---------------------------------------------------------------------------
+// --- Source precedence -- see ZoneSource in zone_manager.h ---
 
 ZoneManager::ZoneOwner ZoneManager::owner_(const Zone &z) const {
   if (z.last_direct_time != 0)
@@ -326,9 +285,7 @@ void ZoneManager::report_display_fault(uint8_t zone_number) {
   if (z == nullptr || !z->active || faults_pushed_)
     return;
   const int64_t now = esp_timer_get_time();
-  // Refresh the time every cycle the zone is still named, not just on the
-  // transition, so it does not expire while the panel is reporting it.
-  // This holds within the direct window too.
+  // Every time the zone is named, not only on the change, so that it does not expire meanwhile.
   z->time = now;
   if (z->open)
     return;
@@ -407,22 +364,15 @@ void ZoneManager::set_zone_check(uint8_t zone_number, bool check) {
     return;
   z->check = check;
   if (check) {
-    // A trouble supersedes the alarm.  It leaves open alone: the binary
-    // sensor reports only open, so a zone that is open and in trouble
-    // must still read open.  The text sensor shows "T" ahead of "O".
+    // Trouble replaces the alarm but leaves open alone, since the binary sensor shows only that.
     z->alarm = false;
   }
   z->time = esp_timer_get_time();
   publish_zone_(z);
 }
 
-// Every 5800-series message carries the battery bit, heartbeats included,
-// but heartbeats are kept out of zone state, and until now that took the
-// battery bit with it.  A low-battery flag could then only change on a
-// non-heartbeat message -- for a motion sensor, a trip -- so one low reading
-// (a weak cell sagging under a transmit) stuck in Home Assistant until the
-// next trip, while the panel had long since seen good-battery check-ins.
-// A heartbeat is the sensor's current word on its battery, so apply it.
+// Check-ins carry no zone state, but their battery bit is the sensor's latest word on it.  Without this a motion
+// sensor's low battery would stick until its next trip.
 void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
   ZoneMutexGuard guard(zone_mutex_);
   bool changed = false;
@@ -442,12 +392,8 @@ void ZoneManager::apply_heartbeat_lowbat_(uint32_t serial, bool lowbat) {
     publish_zone_status_if_changed_();
 }
 
-// The sensor's own radio message is the most direct word on its battery:
-// a good one clears the panel's LOBAT flag at once, rather than waiting
-// out K_PANEL_LOWBAT_HOLD_US.  After a battery change the sensor reported
-// good at 21:09:11; the panel's report of it cleared (CID 3384) followed
-// at 21:09:28, and the hold ran on to 21:11:10.  Returns true if it
-// cleared the flag.  Caller holds zone_mutex_.
+// A good battery reported by the sensor itself clears the panel's LOBAT flag at once, rather than after
+// K_PANEL_LOWBAT_HOLD_US.  Returns true if it did.  Caller holds zone_mutex_.
 bool ZoneManager::note_radio_battery_(Zone *z, bool lowbat) {
   if (lowbat)
     return false;
@@ -482,20 +428,11 @@ void ZoneManager::set_faults_pushed(bool on) {
   faults_pushed_ = on;
 }
 
-// ---------------------------------------------------------------------------
-// FA expander packet decode
-//
-// Called by PacketDispatcher when a green-wire (type==1) FA packet of exactly
-// 5 bytes arrives from the monitor task.  Validates the checksum, decodes the
-// zone number from the expander address byte and zone-within-expander bits,
-// then updates state.
-//
-// Packet layout (from protocol reverse engineering in the original):
-//   payload[0] — expander address (0x07–0x0B, or 0x01 on an SE panel)
-//   payload[1] — sequence byte; its high nibble is the kind of reply
-//   payload[2..3] — zone and loop state; see decode_expander_report()
-//   payload[4] — two's-complement checksum
-// ---------------------------------------------------------------------------
+// --- Expander packets (FA) ---
+//   [0]    expander address (07-0B, or 01 on an SE panel)
+//   [1]    sequence; its high nibble is the kind of reply
+//   [2..3] zone and loop state, see decode_expander_report()
+//   [4]    checksum
 
 bool ZoneManager::on_expander_zone_packet(const char *payload, int size) {
   if (size != K_FA_EXT_ZONE_MESSAGE_LENGTH || !valid_chksum_two(payload, 0, size))
@@ -503,9 +440,7 @@ bool ZoneManager::on_expander_zone_packet(const char *payload, int size) {
 
   ZoneMutexGuard guard(zone_mutex_);
 
-  // Read every byte through uint8_t before shifting, so the result does not
-  // depend on whether char is signed (unsigned on the ESP-IDF compilers,
-  // signed on a typical host build).
+  // Unsigned before shifting, whatever the signedness of char.
   const uint8_t addr = static_cast<uint8_t>(payload[0]);
   const uint8_t b2 = static_cast<uint8_t>(payload[2]);
   const uint8_t b3 = static_cast<uint8_t>(payload[3]);
@@ -540,42 +475,17 @@ bool ZoneManager::on_expander_zone_packet(const char *payload, int size) {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// FB RF receiver packet decode
+// --- RF receiver packets (FB) ---
+//   [0]    receiver address
+//   [1]    sequence
+//   [2]    bit 7 = valid sensor; bits 3:0 = serial bits 19:16
+//   [3..4] serial bits 15:0
+//   [5]    status: loop 1 = 80, loop 2 = 20, loop 3 = 10, loop 4 = 40, check-in = 04, low battery = 01
+//   [6]    checksum
 //
-// Called by PacketDispatcher when a green-wire (type==1) FB packet of
-// K_RF_ZONE_MESSAGE_LENGTH bytes arrives from the monitor task.  Validates the
-// two's-complement checksum, extracts the 20-bit device serial (0–0xFFFFF), and updates
-// the matching zone's open/lowbat state.
+// 01 for low battery is confirmed on a VISTA-20P (rev 10), which shows "LOBAT nn" for it and ignores 02.
 //
-// Packet layout:
-//   payload[0]     — RF receiver address byte
-//   payload[1]     — sequence byte
-//   payload[2]     — bit 7 = valid-sensor flag; bits 3:0 = serial bits 19:16
-//   payload[3]     — serial bits 15:8
-//   payload[4]     — serial bits 7:0
-//   payload[5]     — status byte (loop bits, low-bat, supervision flags)
-//   payload[6]     — two's-complement checksum over bytes 0–5
-//
-// Status byte bit meanings (from protocol comments):
-//   bit 7 (0x80) — loop 1
-//   bit 5 (0x20) — loop 2
-//   bit 4 (0x10) — loop 3
-//   bit 6 (0x40) — loop 4
-//   bit 2 (0x04) — supervision/heartbeat flag
-//   bit 0 (0x01) — low battery
-//
-// 0x01 was long read as a second heartbeat flag, and 0x02 as low battery.
-// Injecting status bytes into a VISTA-20P (rev 10) settled it: 0x01 brings
-// up "LOBAT nn", 0x02 does nothing.  Reading 0x01 as a heartbeat had also
-// thrown away every low-battery message from a real receiver.
-//
-// Heartbeats (payload[5] & 0x04) are ignored for zone state but the
-// serial is still published to the rf_messages sensor.
-//
-// Returns the formatted serial string so PacketDispatcher can pass it to
-// the rf_messages text sensor, or an empty string if the checksum failed.
-// ---------------------------------------------------------------------------
+// A check-in leaves the zone's open state alone but still goes to the rf_messages sensor.
 
 std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
   if (size != K_RF_ZONE_MESSAGE_LENGTH)
@@ -599,10 +509,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
                           (static_cast<uint32_t>(static_cast<uint8_t>(payload[3])) << 8) +
                           static_cast<uint32_t>(static_cast<uint8_t>(payload[4]));
 
-  // Format the display string for the rf_messages sensor.
-  // Without CC1101: "<serial>:0x<status>"        e.g. "231357:0x80"
-  // With CC1101:    "<serial>:0x<status>:<N>dBm" e.g. "231357:0x80:-72dBm"
-  // The status byte encodes loop bits [7,6,5,4], heartbeat [2], lowbat [0].
+  // Text for the rf_messages sensor: "231357:0x80", or "231357:0x80:-72dBm" with a CC1101.
   const uint8_t status_byte = static_cast<uint8_t>(payload[5]);
   char serial_str[20];
   snprintf(serial_str, sizeof(serial_str), "%" PRIu32 "%04" PRIu32 ":0x%02X", serial / 10000, serial % 10000,
@@ -646,9 +553,7 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
     z.time = now;
 
     if (!accepts_(z, ZoneSource::ECHO, now)) {
-      // Direct path has authoritative state; reject the ECP update entirely
-      // so stale pre-event panel state cannot overwrite what was already
-      // sent to Home Assistant.
+      // Within the direct window the panel's view may predate the event.
       ESP_LOGD(TAG, "ECP-path update suppressed for serial %" PRIu32 " zone %d (direct path active)", serial, z.zone);
       continue;
     }
@@ -677,30 +582,20 @@ std::string ZoneManager::on_rf_zone_packet(const char *payload, int size) {
   return std::string(serial_str);
 }
 
-// ---------------------------------------------------------------------------
-// Direct fast-path RF update
-//
-// Called by VistaESPHome::rf_direct_task() immediately after CC1101Receiver
-// decodes a valid, non-duplicate, non-heartbeat packet.  Uses the raw
-// ecp_status byte (same bit layout as the FB status byte from the panel)
-// to update zone state and publish to Home Assistant without waiting for the
-// panel's F1 poll → FA/FB round-trip.
-//
-// Records last_direct_time so that on_rf_zone_packet() can recognize and
-// suppress the later ECP-path echo for the same event.
-// ---------------------------------------------------------------------------
+// --- Direct RF path, called from rf_direct_task ---
+// 'ecp_status' has the layout of an FB status byte.  last_direct_time makes the other sources give way to this report
+// for a while.
 
 void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi) {
 #ifdef CC1101_RECEIVER
   // Cache RSSI for every serial before any early-return so that
   // on_rf_zone_packet() can include it for unregistered zones too.
-  if (rssi != 0)
+  if (rssi != 0) {
+    ZoneMutexGuard guard(zone_mutex_);
     store_rssi(serial, rssi);
+  }
 #endif
-  // Heartbeat packets carry no zone-state information.  The ECP path
-  // still needs them for panel supervision, so they are not filtered
-  // in CC1101Receiver; guard here as a safety net.  The battery bit is the
-  // exception -- see apply_heartbeat_lowbat_().
+  // A check-in says nothing about the zone's state, only its battery.
   if (ecp_status & 0x04) {
     apply_heartbeat_lowbat_(serial, (ecp_status & 0x01) != 0);
     return;
@@ -729,24 +624,11 @@ void ZoneManager::on_rf_direct(uint32_t serial, uint8_t ecp_status, int8_t rssi)
   if (!matched)
     return;
 
-  // Keep the combined ZONE_STATUS sensor in step with the per-zone
-  // entities.  Without this it only updates inside refresh() on the
-  // next F7, so the two representations of the same state disagree in
-  // HA for up to a full poll cycle.  The mutex is already held.
+  // Otherwise the combined status would lag the zone's own sensors until the next F7.
   publish_zone_status_if_changed_();
 }
 
-// ---------------------------------------------------------------------------
-// Direct fast-path for emulated zone fault changes
-//
-// Called by VistaESPHome::svc_set_zone_fault() immediately before it sends
-// the fault state to the panel via send_emulated_fault().  Publishes the new
-// open state to Home Assistant without waiting for the panel's ECP echo
-// (FA expander packet for hardwired zones, FB RF packet for RF zones).
-//
-// Records last_direct_time so that both on_expander_zone_packet() and
-// on_rf_zone_packet() will suppress the later ECP-path echo.
-// ---------------------------------------------------------------------------
+// --- Direct path for emulated zones ---
 
 void ZoneManager::on_zone_direct(uint8_t zone_number, bool fault) {
   ZoneMutexGuard guard(zone_mutex_);
@@ -766,17 +648,16 @@ void ZoneManager::on_zone_direct(uint8_t zone_number, bool fault) {
   publish_zone_status_if_changed_();  // mutex already held
 }
 
-// ---------------------------------------------------------------------------
-// Emulated zone fault — called from VistaESPHome service callbacks
-// via VistaBus.
-// ---------------------------------------------------------------------------
+bool ZoneManager::is_emulated(int32_t zone_number) {
+  if (zone_number < 1 || zone_number > UINT8_MAX)
+    return false;
+  ZoneMutexGuard guard(zone_mutex_);
+  const Zone *z = get_zone(static_cast<uint16_t>(zone_number));
+  return z != nullptr && z->active && z->emulated;
+}
 
 void ZoneManager::send_emulated_fault(uint8_t zone_number, bool fault, VistaBus &bus) {
-  // Reached from svc_set_zone_fault on the ESPHome main-loop task — a
-  // third task alongside rf_direct_task and processReceiveQueue — so
-  // the zones_ read below needs the mutex like every other accessor.
-  // Snapshot the fields under the lock and release it before touching
-  // the bus, so a blocking bus call never holds the zone lock.
+  // Copy the fields under the lock and release it before using the bus.
   uint32_t serial = 0;
   uint8_t loop = 0;
   {
@@ -792,11 +673,7 @@ void ZoneManager::send_emulated_fault(uint8_t zone_number, bool fault, VistaBus 
 
   if (serial != 0) {
     const uint8_t mask = rfloop_to_mask(loop);
-    // fault=true sets only this zone's loop bit; fault=false clears it.  The
-    // message must not carry 0x80 as a constant: 0x80 is loop 1's own bit, so
-    // an earlier (0x80 | mask) / (0x80 & mask) form faulted loop 1 alongside
-    // loops 2-4 and never restored a loop-1 zone.  Same encoding as the
-    // heartbeat path.
+    // Only this zone's loop bit: 80 is loop 1's own bit, not a constant flag.
     const uint8_t msg = fault ? mask : 0;
     ESP_LOGI(TAG, "Emulated RF zone %d fault:%d  serial:%" PRIu32, zone_number, fault, serial);
     bus.send_rf_msg(serial, msg);
@@ -806,12 +683,7 @@ void ZoneManager::send_emulated_fault(uint8_t zone_number, bool fault, VistaBus 
   }
 }
 
-// ---------------------------------------------------------------------------
-// Refresh — called from PartitionManager::process_status_flags() once per F7
-// cycle after zone events have been applied.  Clears stale zone states that
-// are no longer consistent with the panel's current light-state, then
-// publishes the combined zone-status string if it has changed.
-// ---------------------------------------------------------------------------
+// --- Refresh, once per F7 ---
 
 void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights, int64_t ttl) {
   ZoneMutexGuard guard(zone_mutex_);
@@ -821,10 +693,7 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
     if (!z.active || !z.partition)
       continue;
 
-    // If the direct path has recently published authoritative state to HA,
-    // skip reconciliation and publish for ALL zone types — not just RF zones.
-    // Emulated expander zones (rfserial == 0) are equally vulnerable to a
-    // stale F7 cycle arriving before the panel has processed the ECP echo.
+    // The panel has not caught up with the direct report yet.
     if (in_direct_window_(z, now))
       continue;
 
@@ -833,10 +702,8 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
     if (z.partition == partition)
       reconcile_with_lights_(z, partition_lights);
 
-    // Panel-reported low battery lapses once the display stops naming the
-    // zone.  Longer than the zone TTL: a trouble shares the keypad rotation
-    // with everything else pending, and a battery flag that flickers is
-    // worse than one that clears a little late.
+    // Longer than the zone TTL, because LOBAT shares the display rotation with everything else, and clearing it late
+    // is better than flapping.
     if (z.panel_lowbat && (now - z.panel_lowbat_time) > K_PANEL_LOWBAT_HOLD_US) {
       z.panel_lowbat = false;
       ESP_LOGI(TAG, "Zone %d: panel no longer reports low battery", z.zone);
@@ -844,15 +711,8 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
 
     // --- TTL-based expiry ---
 
-    // Open and check states expire after TTL microseconds if the panel
-    // has not re-reported them.  Bypassed zones are exempt.
-    //
-    // So are zones the pushed fault map owns: the map is complete and sent
-    // on every change, so a zone is open until a push says otherwise.
-    // Nothing else re-reports it in between unless the panel has an AUI
-    // enabled in *189 (its fault broadcast), or shows "FAULT nn", which it
-    // does not while armed -- so a zone left open while armed read as
-    // closed a TTL after the push.  Zones with a direct path keep the TTL.
+    // An open zone expires after the TTL unless something reports it again.  Not a bypassed one, nor one owned by the
+    // pushed map, which is complete: the panel may not repeat those, for instance while armed.
     if (owner_(z) != ZoneOwner::PUSH && !z.bypass && z.open && (now - z.time) > ttl)
       z.open = false;
 
@@ -868,12 +728,8 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
 // Clear zone flags that the owning partition's lights show to be stale.
 // Caller holds zone_mutex_.
 void ZoneManager::reconcile_with_lights_(Zone &z, const LightStates &partition_lights) {
-  // If the panel reports ready, an open (non-bypassed) zone that F7 put
-  // there is stale.  Not one whose owner reports its own restore -- a
-  // direct path (CC1101 or emulated), or the panel's pushed fault map:
-  // Ready says nothing about 24-hour zones, and the panel stayed Ready
-  // through a fire alarm, so this cleared an emulated smoke zone 5 s into
-  // the fire while it was still faulted.
+  // Ready with an open zone means the display's report is stale.  Only where the display is the owner: Ready says
+  // nothing about 24-hour zones, and the panel stayed Ready through a fire alarm.
   if (owner_(z) == ZoneOwner::DISPLAY && !z.bypass && z.open && partition_lights.ready) {
     ESP_LOGI(TAG, "Zone %d: open but panel ready — clearing open state", z.zone);
     z.open = false;
@@ -885,21 +741,12 @@ void ZoneManager::reconcile_with_lights_(Zone &z, const LightStates &partition_l
   if (z.bypass && !partition_lights.bypass)
     z.bypass = false;
 
-  // If the alarm and fire lights are both off, clear any lingering alarm
-  // flag.  The fire light counts because a fire alarm ("FIRE nn") also
-  // sets the zone's alarm flag.
+  // The fire light counts too: "FIRE nn" also sets the zone's alarm flag.
   if (z.alarm && !partition_lights.alarm && !partition_lights.fire)
     z.alarm = false;
 }
 
-// ---------------------------------------------------------------------------
-// RF heartbeat emulation
-//
-// Initializes heartbeat timers for all RF zones immediately after the task
-// starts (staggered within the first 1–10 minutes so they do not all fire
-// simultaneously), then fires periodic supervision messages at 70–90 minute
-// intervals with random jitter.
-// ---------------------------------------------------------------------------
+// --- Check-ins for emulated RF zones ---
 
 void ZoneManager::init_rf_heartbeat_timers() {
   ZoneMutexGuard guard(zone_mutex_);
@@ -959,9 +806,7 @@ void ZoneManager::send_rf_heartbeat(uint8_t zone_number, bool fault, VistaBus &b
                  static_cast<int64_t>(esp_random() % K_RF_HEARTBEAT_PERIOD_JITTER_MINUTES) * K_US_PER_MINUTE;
 }
 
-// ---------------------------------------------------------------------------
-// Initial state broadcast
-// ---------------------------------------------------------------------------
+// --- Initial state broadcast ---
 
 void ZoneManager::publish_initial_states() {
   for (auto &z : zones_)
@@ -972,9 +817,7 @@ void ZoneManager::publish_initial_states() {
   previous_zone_status_ = "";
 }
 
-// ---------------------------------------------------------------------------
-// Zone status string accessor (for use during initial sensor publish)
-// ---------------------------------------------------------------------------
+// --- Zone status string accessor (for use during initial sensor publish) ---
 
 std::string ZoneManager::build_zone_status_string() const {
   ZoneMutexGuard guard(zone_mutex_);

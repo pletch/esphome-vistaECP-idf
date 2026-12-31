@@ -22,18 +22,13 @@
 #include <algorithm>
 #include <cinttypes>
 
-// Set in the RMT done notification so a capture with no symbols cannot be
-// mistaken for a notification timeout, which also returns 0.  Taking one for
-// the other would leave rx_task waiting on a capture that has already finished.
+// Marks a finished capture, so that one without symbols is not taken for a timeout.
 static constexpr uint32_t K_RMT_DONE_FLAG = 1UL << 31;
 
-// ESP32-S3 lost-EOF workaround.  In DMA mode the IDF driver (seen on 5.5.6)
-// leaves RMT interrupts off and learns a capture has finished only from the
-// GDMA EOF.  On hardware, the RMT occasionally ends a frame (RX_END) while also
-// flagging a memory owner error, and the EOF never arrives: the driver waits
-// forever and reception stops with nothing logged.  rx_task watches RX_END
-// itself and restarts the channel when no EOF follows.  The DMA-capable RX
-// channel is always channel 7 on the S3, so its flags are at fixed bits.
+// ESP32-S3 workaround.  With DMA the IDF driver learns that a capture is done only from the DMA EOF, and the RMT
+// sometimes ends a frame (RX_END) with a memory owner error and no EOF.  Reception then stops for good, with nothing
+// logged.  So rx_task watches RX_END and restarts the channel if no EOF follows.  The DMA-capable channel is always 7
+// on the S3.
 #define CC1101_RMT_EOF_CHECK (CONFIG_IDF_TARGET_ESP32S3 && SOC_RMT_SUPPORT_DMA)
 
 #if CC1101_RMT_EOF_CHECK
@@ -74,10 +69,7 @@ bool CC1101Receiver::begin() {
                                             .flags = {.invert_in = false, .with_dma = false}
 #endif
   };
-  // RMT init must degrade gracefully: the CC1101 is an optional peripheral, so a
-  // failure here must not abort the firmware and take down wired-zone monitoring
-  // and ECP panel comms.  Return false (like the radio_.begin() path above) and
-  // let setup() simply skip the RF direct task; the panel keeps running.
+  // The radio is optional: if it fails to start, return false and let the panel run without it.
   esp_err_t err = rmt_new_rx_channel(&rx_chan_config, &rmt_rx_chan_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "rmt_new_rx_channel failed: %s — RF receiver disabled", esp_err_to_name(err));
@@ -118,9 +110,7 @@ bool CC1101Receiver::begin() {
 void CC1101Receiver::rx_task(void *param) {
   auto *self = static_cast<CC1101Receiver *>(param);
 
-  // The receive buffer must live in internal SRAM — required for DMA-mode chips and
-  // safe on all others (internal SRAM is always DMA-capable).  Stack allocation is
-  // not used because rmt_receive() rejects non-DMA-capable addresses on DMA channels.
+  // Internal SRAM, as DMA requires.
   const size_t symbols_size_bytes = K_CC1101_RMT_SYMBOLS * sizeof(rmt_symbol_word_t);
   rmt_symbol_word_t *symbols =
       static_cast<rmt_symbol_word_t *>(heap_caps_malloc(symbols_size_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
@@ -247,18 +237,11 @@ void CC1101Receiver::rx_task(void *param) {
 
       bool is_duplicate = false;
 
-      // Two-tier dedup:
-      //   Burst tier  (serial only, 300 ms): collapses all retransmissions
-      //     within a single RF burst, including interleaved fault/clear status
-      //     bytes that some sensors emit during state transitions.  The
-      //     latest status heard in the window is kept, and if it differs
-      //     from the one forwarded it is forwarded when the window closes,
-      //     so a real open-then-close inside 300 ms is not left open until
-      //     the sensor's next heartbeat.
-      //   Long-range  (serial+status, 2.5 s): suppresses exact repeats that
-      //     slip through after the burst window.
-      //   The burst tier is checked across all entries first, so the tail is
-      //   recorded on the burst's own entry, not an older one for the serial.
+      // Two kinds of repeats are dropped:
+      //   Same serial within 300 ms: one burst, in which some sensors mix fault and clear packets.  The last status
+      //   is kept and sent when the window closes, if it differs from the first.
+      //   Same serial and status within 2.5 s: late repeats.
+      // The burst is looked for first, so that the last status is kept on its own entry.
       for (auto &entry : self->dedupe_history_) {
         if (entry.serial != pkt.serial || now - entry.timestamp >= K_DEDUPE_BURST_WINDOW_US)
           continue;
@@ -296,12 +279,7 @@ void CC1101Receiver::rx_task(void *param) {
 void CC1101Receiver::forward_(uint32_t serial, uint8_t status, int8_t rssi) {
   stats_.forwarded++;
 
-  // Post all valid packets (including heartbeats) to rf_direct_queue.
-  // Non-heartbeat packets: rf_direct_task publishes zone state to HA
-  //   immediately, bypassing the panel F1 poll → FA/FB round-trip.
-  // Heartbeat packets: on_rf_direct() stores RSSI in the cache then
-  //   returns early without updating zone state, so that on_rf_zone_packet()
-  //   can append RSSI to the rf_messages heartbeat string.
+  // Check-ins go too: on_rf_direct() takes their signal level and battery.
   if (bus_.rf_direct_queue != nullptr) {
     RfDirectMsg direct{serial, status, rssi};
     xQueueSend(bus_.rf_direct_queue, &direct, 0);  // non-blocking
@@ -333,31 +311,19 @@ int64_t CC1101Receiver::flush_burst_tails_(int64_t now) {
   return next_due;
 }
 
-// ---------------------------------------------------------------------------
-// Health watchdog — called from rx_task every K_CC1101_HEALTH_CHECK_PERIOD_MS.
+// --- Health watchdog, every K_CC1101_HEALTH_CHECK_PERIOD_MS ---
 //
-// Chip checks (every call):  A failed register readback means the chip lost its
-//   configuration, so re-init it.  This never leads to a reboot, because a
-//   false mismatch must not be able to put the device in a reboot loop.
-//   MARCSTATE outside RX gets a SIDLE+SRX kick.
+// Chip: wrong registers mean it lost its configuration, so set it up again; if it is not in RX, restart that.  This
+// never reboots, or a false mismatch could cause a reboot loop.
 //
-// Packet absence (only with physical RF sensors configured):  Silence shorter
-//   than a heartbeat interval is normal and must not trigger anything.
-//   Two sensors overdue:  Each has gone 75 min unheard, with no packet from
-//           anything since the first came due.  Full radio_.begin() re-init and
-//           capture restart.  A single dead sensor cannot trigger this.
-//   75 min of total silence, or since the last re-init:  Re-init again.  If
-//           begin() fails, SPI is broken and we reboot.
-//   After two re-inits have not brought a packet back:  Reboot at the next
-//           expiry, at most 3.75 h into the silence.
+// Missing packets (only with physical sensors; silence shorter than a check-in interval is normal):
+//   - two sensors 75 min overdue, with nothing heard since the first came due: reset the radio
+//   - 75 min of silence, also after the last reset: reset it again, and reboot if it does not answer
+//   - two resets without a packet: reboot at the next expiry, at most 3.75 h into the silence
 //
-// Capture stall:  No capture has completed in 2 min, so restart the channel.
-//   Recovers RMT itself, which none of the radio-side actions above can reach.
-//   On the S3 the lost-EOF check in rx_task normally catches a stall within a
-//   quarter second; this is the backstop for any other kind.
+// Capture: none completed in 2 min, so restart the RMT channel.
 //
-// Scheduled:  Log the counters hourly.  This changes nothing on the radio.
-// ---------------------------------------------------------------------------
+// The counters are logged every hour.
 void CC1101Receiver::check_health(int64_t now) {
   if (now - last_stats_us_ >= K_CC1101_STATS_PERIOD_US) {
     last_stats_us_ = now;

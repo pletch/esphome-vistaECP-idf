@@ -16,18 +16,10 @@
 namespace esphome::alarm_panel {
 static constexpr const char *TAG = "vista-cmd";
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
+// --- Internal helpers ---
 
-// Resolve and validate the effective access code.
-//
-// A supplied code is used as is, or refused if it is not 4 digits.  The stored
-// access_code_ is used only when no code was supplied: falling back to it for
-// a malformed one would let a mistyped code disarm the panel.
-// Returns true and populates resolved_out (exactly 4 chars, no null
-// terminator — callers are responsible for their own buffer sizing) when a
-// valid 4-digit numeric code is available.  Returns false otherwise.
+// Pick the access code: the supplied one, or access_code_ if none was given.  A malformed code is refused rather than
+// replaced, or a mistyped code could disarm the panel.  resolved_out gets 4 characters and no terminator.
 
 // Returns true if the first 4 characters of 'p' are all ASCII digits.
 static bool is_four_digits(const char *p) {
@@ -38,14 +30,21 @@ static bool is_four_digits(const char *p) {
   return true;
 }
 
+// True if data[i] is one of four or more digits in a row.
+static bool in_digit_run(const char *data, int size, int i) {
+  const auto digit = [&](int k) { return k >= 0 && k < size && data[k] >= '0' && data[k] <= '9'; };
+  if (!digit(i))
+    return false;
+  int first = i, last = i;
+  while (digit(first - 1))
+    first--;
+  while (digit(last + 1))
+    last++;
+  return last - first >= 3;
+}
+
 bool CommandWriter::resolve_code_(const std::string &supplied, char resolved_out[4]) const {
-  // keypress() is reachable from two tasks — ESPHome service callbacks
-  // on the main loop, and the HITSTAR auto-acknowledge on
-  // processReceiveQueue.  The previous function-local
-  // `static std::string` meant one task could reassign (and reallocate)
-  // the buffer while the other held a pointer into it.  Copy straight
-  // out of the source instead; this also drops two std::string
-  // constructions per arm/disarm.
+  // No shared buffer here: this runs on both the main loop and the receive task.
   if (!supplied.empty()) {
     if (supplied.length() != 4 || !is_four_digits(supplied.c_str())) {
       ESP_LOGW(TAG, "Command refused: the supplied code is not 4 digits.");
@@ -64,9 +63,6 @@ bool CommandWriter::resolve_code_(const std::string &supplied, char resolved_out
   return false;
 }
 
-// Look up keypad address and current sequence for a logical partition id.
-// Logs and returns false if the partition is not found or its keypad
-// address is out of the valid range accepted by VistaBus::write (1–23 or 31).
 bool CommandWriter::resolve_partition_(int partition_id, uint8_t &addr_out, uint8_t &seq_out) const {
   if (partition_id < 1 || partition_id > 8) {
     ESP_LOGE(TAG, "Partition %d is out of range (1–8).", partition_id);
@@ -91,19 +87,13 @@ bool CommandWriter::resolve_partition_(int partition_id, uint8_t &addr_out, uint
 // Write a key string to the bus and log the result.
 // data must remain valid for the duration of this call (it is not modified).
 bool CommandWriter::send_keys_(const char *data, int size, int partition_id, uint8_t addr, uint8_t seq) const {
-  // Build a printable representation of the key bytes for the log.
-  // Each byte is shown as its ASCII character if printable, else as hex.
-  //
-  // A payload built by send_code_plus_keys() begins with the 4-digit
-  // access code.  Mask those bytes: this line goes to the ESPHome
-  // dashboard, the HA log, and anywhere logs are shipped, so every
-  // disarm would otherwise publish the alarm code in plaintext.
-  const bool leading_code = size >= 4 && is_four_digits(data);
+  // Text of the keys for the log.  Four or more digits in a row may be a code and are hidden, because this line is
+  // shown in Home Assistant and wherever logs go.
 
   char keylog[72];  // worst case: 24 bytes × 3 chars ("XX ") + null
   int pos = 0;
   for (int i = 0; i < size && pos < (int) sizeof(keylog) - 4; i++) {
-    if (leading_code && i < 4) {
+    if (in_digit_run(data, size, i)) {
       pos += snprintf(keylog + pos, sizeof(keylog) - pos, "* ");
       continue;
     }
@@ -130,9 +120,6 @@ bool CommandWriter::send_keys_(const char *data, int size, int partition_id, uin
   return ok;
 }
 
-// Build and send a code + suffix sequence,
-// suffix     — the key(s) appended after the 4-digit code, e.g. "3" or "33"
-// suffix_len — byte count of suffix, not including any terminator
 bool CommandWriter::send_code_plus_keys_(const char code[4], const char *suffix, int suffix_len, int partition_id,
                                          uint8_t addr, uint8_t seq) const {
   // Maximum payload the bus accepts is 24 bytes; a code+suffix is at most 7.
@@ -146,9 +133,7 @@ bool CommandWriter::send_code_plus_keys_(const char code[4], const char *suffix,
   return send_keys_(buf, 4 + suffix_len, partition_id, addr, seq);
 }
 
-// ---------------------------------------------------------------------------
-// Public API — arm / disarm / keypress
-// ---------------------------------------------------------------------------
+// --- Public API — arm / disarm / keypress ---
 
 bool CommandWriter::arm_away(int partition_id, const std::string &code) {
   if (partitions_.is_armed(partition_id)) {
@@ -276,9 +261,7 @@ bool CommandWriter::quick_bypass(int partition_id, const std::string &code) {
 }
 
 bool CommandWriter::trigger_fire(int partition_id, const std::string &code) {
-  // Honeywell Vista fire alarm: hold A and # simultaneously.
-  // On the ECP bus this is sent as the key sequence "AF" per the protocol.
-  // This implements the standard two-key simultaneous panic sequence.
+  // Fire is A and # held together on a keypad, sent as "AF".
   uint8_t addr, seq;
   if (!resolve_partition_(partition_id, addr, seq))
     return false;
@@ -297,23 +280,11 @@ bool CommandWriter::trigger_panic(int partition_id, const std::string &code) {
   return send_keys_("AM", 2, partition_id, addr, seq);
 }
 
-// ---------------------------------------------------------------------------
-// Raw keypress — pass arbitrary key strings directly to a partition's keypad.
-//
-// Single-letter convenience strings are intercepted and routed to the
-// appropriate named method so that the armed-state guard and code logic
-// apply consistently.  Any other string is forwarded verbatim to the bus.
-//
-//   A = arm_away    S = arm_stay    N = arm_night   I = arm_instant
-//   D = disarm      B = bypass_zone Y = quick_bypass
-//   F = trigger_fire                P = trigger_panic
-// ---------------------------------------------------------------------------
+// --- Keypress ---
+// Single letters are shortcuts for the methods below, so that their checks apply; see the header.
 
 bool CommandWriter::keypress(const std::string &keys, int partition_id, const std::string &code) {
-  // Never log the key string itself, at any level — an arbitrary
-  // keypress can carry the access code, and this line reaches the
-  // ESPHome dashboard, the HA log, and anywhere logs are shipped.
-  // send_keys() logs a masked rendering once the payload is built.
+  // Never log the keys here: they can hold the access code.  send_keys_() logs them with the code hidden.
   ESP_LOGI(TAG, "keypress: %d key(s) for partition %d", static_cast<int>(keys.length()), partition_id);
 
   // Intercept single-character command strings that map to named operations.
@@ -331,10 +302,7 @@ bool CommandWriter::keypress(const std::string &keys, int partition_id, const st
     return bypass_zone(partition_id, code);
   if (keys == "Y")
     return quick_bypass(partition_id, code);
-  // "F" (trigger_fire) and "P" (trigger_panic) are intentionally disabled.
-  // These aliases immediately summon emergency services and must not be
-  // triggered accidentally via a keypress service call.  To enable them,
-  // uncomment the two lines below.
+  // "F" and "P" are off on purpose: they call the emergency services at once.  Uncomment to enable:
   // if (keys == "F") return trigger_fire (partition_id, code);
   // if (keys == "P") return trigger_panic(partition_id, code);
 

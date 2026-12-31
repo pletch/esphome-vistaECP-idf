@@ -7,19 +7,7 @@
 // Licensed under the GNU Lesser General Public License v2.1.
 // See COPYING.LESSER in the project root for details.
 
-/*
- * VistaESPHome — ESPHome component shell for the Vista ECP alarm panel integration.
- *
- * All substantive logic lives in the five collaborator classes:
- *   ZoneManager      — zone state, RF heartbeats, expander/RF packet decode
- *   PartitionManager — partition state machine, sensor publishing
- *   CommandWriter    — all outbound panel commands (arm/disarm/keypress)
- *   AUIManager       — AUI clock sync and zone-fault queries
- *   PacketDispatcher — receive-queue dispatch loop
- *
- * This file contains only construction, setup/update/stop, and the thin
- * FreeRTOS task wrapper that drives PacketDispatcher::dispatch_one().
- */
+// The ESPHome component: setup, services, publishing and the tasks.  The logic is in the managers; see vista_alarm.h.
 
 #include "esphome/core/defines.h"
 #include "vista_alarm.h"
@@ -28,7 +16,7 @@
 #include "esphome/core/log.h"
 #include "loop_publisher.h"
 #include "panel_text.h"
-//#include "esp_log.h"
+// #include "esp_log.h"
 #include "esp_timer.h"
 #include "esphome/components/ota/ota_backend.h"
 #include "freertos/FreeRTOS.h"
@@ -38,11 +26,8 @@
 
 namespace esphome::alarm_panel {
 
-// ---------------------------------------------------------------------------
-// OTAGuard — suspends flash-touching tasks during OTA cache-off windows.
-// Defined here (not in the header) so ota_backend.h is only included in
-// this translation unit, not in every file that includes vista_alarm.h.
-// ---------------------------------------------------------------------------
+// Suspends our tasks while an OTA write has the flash cache off.  Defined here to keep ota_backend.h out of the
+// header.
 struct VistaESPHome::OTAGuard : public ota::OTAGlobalStateListener {
   VistaESPHome *owner{nullptr};
 
@@ -51,10 +36,8 @@ struct VistaESPHome::OTAGuard : public ota::OTAGlobalStateListener {
       return;
     if (state == ota::OTA_STARTED) {
       ESP_LOGI("vista", "OTA start — suspending tasks");
-      // Stop consumers first, then feeders, so no task is mid-call into
-      // bus code when flash cache is disabled by the OTA writer.
-      // taskYIELD() after each suspend lets the target task actually reach
-      // its next scheduling point on the other core before we proceed.
+      // Consumers first, then feeders, so that no task is inside bus code when the cache goes off.  The yields let
+      // each task reach a point where it can be suspended.
       if (owner->process_receive_q_handle_) {
         vTaskSuspend(owner->process_receive_q_handle_);
         taskYIELD();
@@ -87,14 +70,7 @@ struct VistaESPHome::OTAGuard : public ota::OTAGlobalStateListener {
 }  // namespace esphome::alarm_panel
 
 namespace esphome::alarm_panel {
-// ---------------------------------------------------------------------------
-// Construction
-//
-// Collaborators that hold references (cmd_) must be initialized after the
-// objects they reference (vistabus_, partitions_), which is guaranteed by
-// the member declaration order in the header.  C++ initializes members in
-// declaration order regardless of the order written in the initializer list.
-// ---------------------------------------------------------------------------
+// cmd_ holds references to vistabus_ and partitions_, so it is declared after them.
 
 VistaESPHome::VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int monitor_tx_pin, int uartnum2)
     : cmd_(vistabus_, partitions_)  // holds refs — must come after both
@@ -105,9 +81,7 @@ VistaESPHome::VistaESPHome(int receive_pin, int transmit_pin, int uartnum1, int 
       monitor_pin_(monitor_tx_pin),
       uart2_(uartnum2) {}
 
-// ---------------------------------------------------------------------------
-// ESPHome component lifecycle
-// ---------------------------------------------------------------------------
+// --- ESPHome component lifecycle ---
 
 // Sends the bus code's log lines to ESPHome's logger, under their own tags.
 static void bus_log_hook(EcpLogLevel level, const char *tag, int line, const char *format, va_list args) {
@@ -141,9 +115,7 @@ void VistaESPHome::setup() {
   register_service(&VistaESPHome::svc_debug_send_rf_message_, "debug_send_rf_message", {"serial", "status"});
 #endif
 
-  // With no AUI address F7 is the only zone-fault source until the panel
-  // is seen pushing zone status (which turns this back off).  See
-  // ZoneManager::set_alarm_counts_as_open().
+  // Until the panel pushes zone status, F7 is the only fault source without an AUI address.
   zones_.set_alarm_counts_as_open(aui_.device_address() == 0);
 
   // --- Publish initial sensor states ---
@@ -161,37 +133,24 @@ void VistaESPHome::setup() {
     vistabus_.emulate_rfr(rfr_emulation_addr_);
 
 #ifdef CC1101_RECEIVER
-  // Start the CC1101 hardware receiver after emulateRFR().  If begin()
-  // fails (radio or RMT init), the receiver is disabled but the rest of
-  // the panel keeps running — so skip the watchdog and the now-idle
-  // RF direct task too.
+  // After emulate_rfr().  If the radio fails to start, the panel keeps running without it.
   if (cc1101_receiver_ != nullptr) {
     for (const uint32_t serial : zones_.physical_rf_serials())
       cc1101_receiver_->add_watched_sensor(serial);
   }
   if (cc1101_receiver_ != nullptr && cc1101_receiver_->begin()) {
-    // Enable tier-2 packet-absence watchdog only if at least one
-    // physical RF sensor is configured.  Pure-emulated / no-RF
-    // setups would otherwise trigger a full chip re-init every
-    // 75 minutes for nothing.
+    // Without physical sensors, silence is normal and must not reset the radio.
     cc1101_receiver_->set_packet_watchdog_enabled(zones_.has_physical_rf_zones());
 
-    // Start the direct RF→HA task.  It blocks on rf_direct_queue and
-    // calls ZoneManager::on_rf_direct() as soon as CC1101Receiver posts
-    // a valid packet, bypassing the panel ECP round-trip.
+    // Publishes sensor messages as they are decoded, ahead of the panel's round trip.
     xTaskCreate(rf_direct_task_start, "rf_direct", K_RF_DIRECT_TASK_STACK_SIZE, static_cast<void *>(this),
-                8,  // priority 8: above cc1101_rx (5), below processReceiveQueue (10)
+                8,  // priority 8: above cc1101_rx (5), below pRQtask (10)
                 &rf_direct_task_handle_);
   }
 #endif
 
-  // --- OTA flash-safety: suspend tasks during cache-off windows ---
-  // During OTA the IDF disables the flash instruction cache while each
-  // 4 KB page is written.  Any task executing flash-resident code at
-  // that moment faults (corrupted backtrace / cache error).
-  // ESPHome's OTAGlobalCallback fires on_ota_global_state() at key
-  // lifecycle points.  We suspend all flash-touching tasks on
-  // OTA_STARTED and resume on OTA_COMPLETED / OTA_ABORT / OTA_ERROR.
+  // An OTA write turns the flash cache off for each page, and a task running from flash then crashes.  So suspend
+  // ours when an OTA starts and resume them when it ends.
   ota_guard_ = new OTAGuard();
   ota_guard_->owner = this;
   ota::get_global_ota_callback()->add_global_state_listener(ota_guard_);
@@ -262,9 +221,8 @@ void VistaESPHome::update() {
 }
 
 #ifdef CC1101_RECEIVER
-// The age is worked out here on the main loop rather than in rx_task, so it
-// keeps climbing in Home Assistant even if rx_task itself has stopped.  If the
-// receiver failed to start, nothing is published and the sensors stay unknown.
+// Worked out on the main loop, so the age keeps climbing even if the receiver task has stopped.  If the receiver
+// never started, the sensors stay unknown.
 void VistaESPHome::publish_rf_sensors() {
   if (cc1101_receiver_ == nullptr || !cc1101_receiver_->running() || rf_packet_age_sensor_ == nullptr)
     return;
@@ -329,10 +287,8 @@ void VistaESPHome::stop() {
     cc1101_receiver_->suspend();
 #endif
 
-  // Publish caller_task_ BEFORE stop_requested_.  vistabus_.stop() below
-  // blocks for several hundred ms, during which the receive task can
-  // observe stop_requested_, read a still-null caller_task_, and delete
-  // itself — leaving the handshake below to burn its full 2 s timeout.
+  // Before stop_requested_: otherwise the task could exit while vistabus_.stop() blocks, find no one to notify, and
+  // leave us waiting the full 2 s below.
   if (process_receive_q_handle_ != nullptr)
     caller_task_ = xTaskGetCurrentTaskHandle();
 
@@ -357,14 +313,8 @@ void VistaESPHome::stop() {
   dispatcher_ = nullptr;
 }
 
-// ---------------------------------------------------------------------------
-// Receive task
-//
-// Runs in a dedicated FreeRTOS task.  Initializes RF heartbeat timers once,
-// then loops calling dispatcher_->dispatch_one() which blocks internally on
-// VistaBus::read_packet().  The AUI tick (clock sync + request timeout) and
-// RF heartbeat checks are driven each iteration around the receive loop.
-// ---------------------------------------------------------------------------
+// --- Receive task ---
+// Handles packets one at a time, and runs the AUI tick and the emulated check-ins in between.
 
 void VistaESPHome::process_receive_queue_task_start(void *args) {
   VistaESPHome *self = static_cast<VistaESPHome *>(args);
@@ -400,19 +350,9 @@ void VistaESPHome::process_receive_queue_(void * /*args*/) {
 }
 
 #ifdef CC1101_RECEIVER
-// ---------------------------------------------------------------------------
-// RF direct-to-HA task
-//
-// Dedicated FreeRTOS task (priority 8) that drains rf_direct_queue and
-// calls ZoneManager::on_rf_direct() immediately when CC1101Receiver posts
-// a valid, non-heartbeat RF packet.  The zone state it records wakes the
-// main loop, which publishes it to Home Assistant without waiting for the
-// panel's F1 poll → FA/FB round-trip (50–500 ms).
-//
-// Zone state is still updated via the ECP path (on_rf_zone_packet) for
-// panel consistency; the timestamp guard inside ZoneManager suppresses the
-// redundant publish on the ECP path to prevent HA state flapping.
-// ---------------------------------------------------------------------------
+// --- Direct RF task ---
+// Applies each message from the CC1101 as soon as it is decoded.  The panel's echo follows 50-500 ms later, and
+// ZoneManager ignores it for a while.
 
 void VistaESPHome::rf_direct_task_start(void *args) { static_cast<VistaESPHome *>(args)->rf_direct_task(args); }
 

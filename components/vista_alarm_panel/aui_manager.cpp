@@ -16,9 +16,7 @@
 namespace esphome::alarm_panel {
 static constexpr const char *TAG = "vista-aui";
 
-// ---------------------------------------------------------------------------
-// Configuration
-// ---------------------------------------------------------------------------
+// --- Configuration ---
 
 void AUIManager::set_device_address(uint8_t addr) {
   // sequence1 encodes the address in the lower 5 bits with bit 5 set,
@@ -35,30 +33,15 @@ void AUIManager::enable_keys(uint8_t partition) {
     keys_queue_ = xQueueCreate(K_AUI_KEYS_QUEUE_DEPTH, sizeof(AUIKeys));
 }
 
-// ---------------------------------------------------------------------------
-// Internal sequence helper
-//
-// sequence2 cycles through 0x68–0x6F, wrapping from 0x6F back to 0x68.
-// ---------------------------------------------------------------------------
+// sequence2 cycles through 68-6F.
 
 void AUIManager::advance_sequence2_() {
   device_.sequence2 = (device_.sequence2 == 0x6F) ? 0x68 : device_.sequence2 + 1;
 }
 
-// ---------------------------------------------------------------------------
-// Tick — called each iteration of the processReceiveQueue task loop
-//
-// Handles three time-driven responsibilities, and sends queued keys:
-//   1. Sign-on; see tick_sign_on_().  All other writes wait until it is over.
-//   2. Request timeout: if a zone-fault query has not been answered within
-//      6 seconds, mark it as no longer pending so a new one can be issued.
-//   3. Periodic clock sync: if auto_sync is enabled and the next-sync time
-//      has been reached, request the panel time.
-//
-// in_program_mode — prevents AUI requests during panel programming.
-// rtc             — used to determine whether to set rather than just check
-//                   the panel clock; may be nullptr if time is not configured.
-// ---------------------------------------------------------------------------
+// --- Tick, called on every loop of the receive task ---
+// Runs the sign-on, which holds back all other writes, then sends queued keys, expires a zone-fault query after 6 s
+// without an answer, and asks for the panel time when a clock sync is due.
 
 void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *rtc) {
   const int64_t now = esp_timer_get_time();
@@ -87,31 +70,20 @@ void AUIManager::tick(VistaBus &bus, bool in_program_mode, time::RealTimeClock *
   }
 }
 
-// ---------------------------------------------------------------------------
-// Sign-on
-//
-// A 6270 sends two queries whenever it starts, and repeats the second when
-// program mode ends:
+// --- Sign-on ---
+// A 6270 sends two queries when it starts, and repeats the second when program mode ends:
 //
 //   k 0D "CC"    -> FE "1"   this address's home partition
 //   k 0E "EC=1"  -> FE       select it; the answer carries no data
 //
-// Until then the panel answers an AUI address's queries but leaves it out of
-// the partition's keypads: its bit is missing from the F7 address mask, and
-// keys sent from it are acknowledged and ignored (VISTA-20P 10.23, December
-// 2026).
+// Until then the panel answers our queries but leaves us out of the partition's keypads: our bit is missing from the
+// F7 address mask, and keys are acknowledged and ignored (VISTA-20P 10.23).
 //
-// Sent once the panel is first heard, after lost contact (it may have
-// restarted) and when program mode ends; never during program mode.
+// Sent when the panel is first heard, after lost contact and when program mode ends, never during it.  With
+// keys_from_aui also after K_AUI_UNLISTED_RETRY_US without a keypad frame for us.
 //
-// With keys_from_aui the partition's display depends on it too, so it is also
-// sent again when no keypad frame has been addressed to us for
-// K_AUI_UNLISTED_RETRY_US, whether it failed or the panel dropped us.
-//
-// The low three bits of a reply's payload[7] repeat those of the query's
-// sequence2 (2703 of 2705 replies in the captures), which is how a late
-// answer to some older query is told from ours.
-// ---------------------------------------------------------------------------
+// The low three bits of a reply's payload[7] repeat those of the query's sequence2, which tells our answer from a
+// late one.
 
 void AUIManager::tick_sign_on_(VistaBus &bus, bool in_program_mode, int64_t now) {
   if (device_.address == 0)
@@ -233,18 +205,12 @@ void AUIManager::on_sign_on_reply_(uint8_t reply_seq, uint8_t sum, const char *f
   }
 }
 
-// ---------------------------------------------------------------------------
-// Keys from the AUI address
+// --- Keys from the AUI address ---
+// Queries have bit 5 of the first byte set, keys have it clear, and the top two bits are one counter for both.
+// Commands come from the main loop, so they are queued here for the receive task, the only user of that counter.
 //
-// Queries go out with bit 5 of the first byte set, keys with it clear; the top
-// two bits are one counter for both (6270 captures: keys 05/45/85/C5, queries
-// 25/65/A5/E5).  Commands arrive on the main loop, so they are queued here for
-// the receive task, the counter's only user.
-//
-// The panel acknowledges keys from an address that is not signed on and then
-// ignores them, so keys wait for the sign-on rather than vanish.  Program mode
-// does not hold them back: they may be what ends it.
-// ---------------------------------------------------------------------------
+// The panel ignores keys from an address that is not signed on, so they wait for the sign-on.  Program mode does not
+// hold them back: they may be what ends it.
 
 bool AUIManager::queue_keys(const char *keys, int size, VistaBus &bus) {
   AUIKeys k;
@@ -276,80 +242,30 @@ void AUIManager::send_queued_keys_(VistaBus &bus, int64_t now) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// F2 packet handler — called by PacketDispatcher
-//
-// The F2 (AUI) packet carries several sub-message types differentiated by
-// a type-sum value decoded from the packet header.  This method handles the
-// two sub-types relevant to AUIManager:
-//
-//   sum == 20 — Panel time response.  Compare with RTC; if drift > 60 s and
-//               auto_sync is enabled, push the corrected time to the panel.
-//   sum == 23 — Faulted zone list response.
-//   sum ==  4 — All-zones-clear response (also clears the pending flag).
-//
-// Other sub-types (1, 2, 21, 22) are logged under DEBUG_LOG but otherwise
-// ignored by AUIManager — they are informational only.
-//
-// payload — full raw F2 payload as received from VistaBus::read_packet()
-// size    — number of valid bytes in payload
-// zones   — ZoneManager to update when a zone-fault list is decoded
-// rtc     — RealTimeClock used for panel-time comparison; may be nullptr
-// ---------------------------------------------------------------------------
+// --- F2 packets ---
+// The kinds are told apart by the sum of the header bytes:
+//   20     panel time: compare it with the RTC and correct a drift above 60 s if auto_sync is on
+//   23, 4  zone fault list, or all clear
+//   others are only logged
 
 void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones, time::RealTimeClock *rtc,
                                VistaBus &bus) {
-  // payload[1], [7] and [8] are read below before any other length
-  // check, so reject short frames up front.
-  //
-  // Silent by design: dispatchF6() tags every poll of primary keypad
-  // addresses 1/2/5/6 as source 0xF2 with size 2, and those arrive
-  // several times a second.  They are not AUI packets and never were —
-  // previously they fell through the sub-type tests below by reading
-  // zeros out of the caller's memset buffer.  Logging here would spam.
+  // Too short to read below.  Silent, because every F6 poll of an AUI address arrives here as two bytes, several
+  // times a second.
   if (size < 9)
     return;
 
   // Only handle the 0x5x sub-type (data response packets).
   if ((payload[7] & 0xF0) != 0x50) {
-    // 0x6x is the panel's zone-fault broadcast: notification that the
-    // fault list has changed.  It carries no fault data itself -- the
-    // list comes back only in response to a query -- so issue one and
-    // let the reply arrive as a later F2 (sum 23 for a fault list,
-    // sum 4 for all-clear, both handled at the bottom of this
-    // function).
-    //
-    // This is the only caller of get_zone_faults().  Without it the
-    // AUI zone path is inert and hardwired zone state falls back to
-    // F7, which reports one faulted zone at a time -- fast full-list
-    // closure status is the reason aui_addr exists at all.  The wiring
-    // was lost when this handling moved out of the monolith into the
-    // manager classes: the detection below survived, the call did not.
-    //
-    // payload[22] distinguishes all-clear (0x01) from fault (0x06) or alarm (0x04),
-    // and the two are answered differently.
-    //
-    // 0x01 needs no query: "every zone is clear" is the complete
-    // answer, so apply it directly rather than spending a bus write
-    // asking the panel to repeat itself.  0xFE is the all-clear marker
-    // process_zone_faults() already documents.
-    //
-    // 0x06 and 0x04 carry no list, so the list has to be asked for.
-    // get_zone_faults() self-throttles on request_.pending -- cleared
-    // by a response, or by tick() after 6 s -- so a burst of fault
-    // broadcasts still produces one query.
+    // 6x is the panel's broadcast that the fault list changed.  payload[22] is 01 when all zones are clear, which can
+    // be applied right away.  Otherwise (06 fault, 04 alarm) the list has to be asked for, and comes back as a later
+    // F2.  Without this query zones would come from F7, which names one fault at a time.
     constexpr int k_broadcast_type_index = 22;
     if ((payload[7] & 0xF0) == 0x60 && static_cast<uint8_t>(payload[8]) == 0x63 &&
         static_cast<uint8_t>(payload[1]) == 0x16 && size > k_broadcast_type_index) {
       const uint8_t kind = static_cast<uint8_t>(payload[k_broadcast_type_index]);
       if (kind == 0x01) {
-        // Honored whatever else is configured -- with no AUI address of
-        // our own, and while the panel pushes zone status -- because it
-        // costs no bus write and is the panel's own word that nothing is
-        // faulted.  It is also what corrects a missed record 03: a
-        // dropped "zone cleared" frame would otherwise leave the zone
-        // held open by the keep-alive below until the next push.  (Zones
-        // with a direct radio path are left to it, as for any list.)
+        // Always applied: it costs no bus write, and it corrects a pushed "zone cleared" frame that was missed.
         ESP_LOGD(TAG, "AUI zone-fault broadcast: all zones clear.");
         const char all_clear[2] = {static_cast<char>(0xFE), '\0'};
         process_zone_faults_(all_clear, zones);
@@ -357,20 +273,11 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
         request_.pending = false;
         memset(push_mask_, 0, sizeof(push_mask_));
       } else if (status_push_seen_) {
-        // Pushed status is the fault source now, and it arrives only on a
-        // change.  ZoneManager::refresh() expires an open zone after the
-        // TTL unless something re-reports it -- the role the 15 s query
-        // played -- so the panel's own repeating fault broadcast (every
-        // ~10 s while anything is faulted) re-reports the pushed faults.
+        // Pushed status comes only on a change, so let this broadcast (every 10 s or so while anything is faulted)
+        // keep those zones from expiring.
         zones.touch_zones_in_mask(push_mask_);
       } else {
-        // 0x06 is a plain fault; 0x04 came with "ALARM 08 FLOOD" and
-        // lasted the whole alarm.  Querying only on 0x06 left the flood
-        // zone unreported for the alarm's duration, while the panel's
-        // touchscreens, which asked, were told "8" every time.  Anything
-        // other than all-clear means some zone is not clear, so ask.
-        // The query self-throttles, so an unexpected kind costs at most
-        // one query per K_AUI_ZONE_QUERY_MIN_INTERVAL_US.
+        // Ask on anything but all clear: an alarm sends 04 for as long as it lasts.  The query limits its own rate.
         if (device_.address != 0) {
           ESP_LOGD(TAG, "AUI zone-fault broadcast: kind 0x%02X; querying list.", kind);
           get_zone_faults_(bus);
@@ -380,10 +287,7 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
     return;
   }
 
-  // Everything below is a reply, matched to us by target address.  With
-  // no AUI address there are none of ours -- and an unrecognized target
-  // decodes to 0, which would match -- so stop here.  The broadcast
-  // above is still handled without one.
+  // The rest are replies.  Without an address none are ours, and an unknown target decodes to 0, which would match.
   if (device_.address == 0)
     return;
 
@@ -409,15 +313,8 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
     data_len = payload[1] - sum - 7;
   }
 
-  // A zero-length data section is not malformed and must not short-
-  // circuit the sum dispatch below.  The panel answers a clock set with
-  // a 0x5x response carrying only its header byte (sum 1, nothing to
-  // do), but the zone-fault all-clear arrives the same shape -- four
-  // 0xFE markers, sum 4, no list -- and that one has to reach
-  // process_zone_faults() to clear the zones and retire the pending
-  // request.  An empty list decodes to all-zero masks, which is exactly
-  // the all-clear.  Warning here instead is what left a query pending
-  // until tick() timed it out six seconds later.
+  // An empty data section is valid.  The all-clear reply looks like that and must reach process_zone_faults_() to
+  // clear the zones and the pending request; the answer to a clock set does too.
   if (data_len > 40 || (size - static_cast<int>(data_len) - 1) < 0) {
     ESP_LOGW(TAG, "F2 packet has invalid data_len=%d (size=%d); ignoring.", data_len, size);
     return;
@@ -470,17 +367,10 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
   if (sum == 20 && target == device_.address)
     handle_panel_time_response_(f2data, data_len, rtc, bus);
 
-  // Zone fault list or all-clear — update ZoneManager and clear pending.
+  // Only replies addressed to us: event-log entries for a touchscreen have the same header.
   //
-  // Only replies addressed to us.  Sum 23 (FE FE FE FE EC) is not unique
-  // to the fault list: the panel answers a touchscreen's event-log
-  // request with the same header, carrying text such as
-  // "P1 12/10 09:17PM R441 U000".  Parsed as a zone list, every log
-  // entry drove a different set of zones open and closed the rest.
-  //
-  // Once the panel pushes zone status, a reply to a query sent before the
-  // switch is dropped: the AUI list keeps an alarmed zone listed until the
-  // alarm is reset, so it would reopen a zone the push had already closed.
+  // Dropped once the panel pushes zone status: the AUI list keeps an alarmed zone until the alarm is reset, so it
+  // would reopen a zone the push had closed.
   if ((sum == 23 || sum == 4) && target == device_.address) {
     if (!status_push_seen_)
       process_zone_faults_(f2data, zones);
@@ -488,35 +378,19 @@ void AUIManager::on_f2_packet_(const char *payload, int size, ZoneManager &zones
   }
 }
 
-// ---------------------------------------------------------------------------
-// Pushed zone status (F8 record 03)
-// ---------------------------------------------------------------------------
+// --- Pushed zone status (F8 record 03) ---
 
-// The panel keeps a status table for Remote Interactive Services (RIS,
-// i.e. Total Connect) on ECP address 25 -- answered by the cellular/IP
-// communicator when one is fitted -- and sends it record by record over F8
-// on every change.  Whether a VISTA-20P sends it depends on its revision:
-// below 9.12 there is no RIS; on 9.12 and 9.18 the second entry of data
-// field *91 switches it (2 on, 0 off -- confirmed to stop F8 on 9.18);
-// from revision 10 it is always on, whatever *91 holds.  It depends on
-// neither an AUI nor an active Total Connect subscription: on a rev 10
-// panel with no subscription it kept arriving with every AUI disabled in
-// *189, and upstream logs show it with nothing at address 25
-// acknowledging it.  Record 03 is the zone
-// fault map, confirmed for zones 8 (hardwired), 9, 12 and 13.
+// The panel sends a status table for Remote Interactive Services (RIS, Total Connect) to address 25 over F8, record
+// by record on every change.  Record 03 is the zone fault map.  A VISTA-20P always sends it from revision 10; on 9.12
+// and 9.18 field *91 switches it; below 9.12 there is none.  It needs no subscription.
 //
-// Why it replaces the AUI query rather than joining it:
+// It replaces the AUI query rather than joining it:
+//   - It shows the physical state.  The AUI list keeps an alarmed zone until the alarm is reset, so with both a late
+//   reply would reopen a zone the push had closed.
+//   - It needs no bus write, which would hold back the RF messages.
+//   - It is faster than a broadcast, query and reply.
 //
-//   - It is the physical state.  In an alarm the AUI list keeps the zone
-//     until the alarm is reset at the keypad; record 03 cleared zone 8
-//     the moment the flood sensor restored, 14 s earlier.  Fed both, a
-//     late AUI reply would reopen a zone the push had just closed.
-//   - It costs no bus writes.  The query holds the one outgoing slot for
-//     a whole poll cycle, which is what starves the RF relay.
-//   - It is faster: no broadcast, query and poll round trip.
-//
-// It needs a device at address 25 to answer the panel, so it is absent on
-// systems without one; there the AUI query carries on as before.
+// On panels that do not send it, the AUI query carries on.
 void AUIManager::on_zone_status_push(const uint8_t *bitmap, int nbytes, ZoneManager &zones) {
   uint32_t mask[4] = {0, 0, 0, 0};
   for (int n = 0; n < nbytes; n++) {
@@ -543,9 +417,7 @@ void AUIManager::on_zone_status_push(const uint8_t *bitmap, int nbytes, ZoneMana
   apply_zone_fault_masks_(mask, zones);
 }
 
-// ---------------------------------------------------------------------------
-// Private — AUI bus writes
-// ---------------------------------------------------------------------------
+// --- Private — AUI bus writes ---
 
 void AUIManager::request_panel_time_(VistaBus &bus, bool in_program_mode) {
   if (in_program_mode || device_.address == 0)
@@ -605,31 +477,15 @@ void AUIManager::get_zone_faults_(VistaBus &bus) {
   if (device_.address == 0 || request_.pending || signing_on_())
     return;
 
-  // Yield to the expander/RF relay.  requestF1() and writedirect()
-  // share a single outgoing slot, and this query holds it for a whole
-  // poll cycle -- 1.7 to 2.6 s measured, waiting for the panel to poll
-  // our AUI address.  A queued RF message is dropped after
-  // K_DEVICE_MSG_MAX_WAIT_US (20 s) without an F1 window, so a run of
-  // back-to-back queries can still cost one.
-  //
-  // Losing one matters far more than this query does.  The panel has no
-  // receiver of its own for a CC1101 sensor; the relay is the only way
-  // it ever learns that zone restored.  Drop the restore and the panel
-  // holds the fault indefinitely, which then keeps the fault broadcast
-  // running, which triggers more queries -- a loop that does not
-  // recover on its own.  This query is only ever informational, and
-  // apply_zone_fault_masks() already discards its answer for every zone
-  // that has a direct path.
+  // Give way to a waiting expander or RF message.  This query holds the one outgoing slot for a whole poll cycle (1.7
+  // to 2.6 s), and that message is the panel's only way to learn the zone's state.  Lost, the panel keeps the fault
+  // and its broadcast, which would trigger more of these queries.
   if (bus.device_msg_pending()) {
     ESP_LOGD(TAG, "Zone fault query deferred; device message pending.");
     return;
   }
 
-  // Backstop against the same contention when the queue happens to be
-  // momentarily empty.  The panel rebroadcasts a fault every second or
-  // two for as long as one is present, and answering every one of them
-  // keeps the outgoing slot permanently busy for no benefit -- the
-  // fault list does not change that fast.
+  // Limit the rate as well, for the moments when nothing is waiting.
   const int64_t now = esp_timer_get_time();
   if (request_.last_sent != 0 && (now - request_.last_sent) < K_AUI_ZONE_QUERY_MIN_INTERVAL_US)
     return;
@@ -649,9 +505,7 @@ void AUIManager::get_zone_faults_(VistaBus &bus) {
   ESP_LOGD(TAG, "Zone fault query sent.");
 }
 
-// ---------------------------------------------------------------------------
-// Private — panel time response handler
-// ---------------------------------------------------------------------------
+// --- Private — panel time response handler ---
 
 void AUIManager::handle_panel_time_response_(const char *f2data, uint8_t data_len, time::RealTimeClock *rtc,
                                              VistaBus &bus) {
@@ -691,13 +545,8 @@ void AUIManager::handle_panel_time_response_(const char *f2data, uint8_t data_le
   }
 }
 
-// ---------------------------------------------------------------------------
-// Private — zone fault list parser
-//
-// Parses a space-separated string of zone numbers and optional ranges
-// (e.g. "3 7 12-15 22") into bitmasks covering zones 1–128, then updates
-// each registered zone's open state via ZoneManager.
-// ---------------------------------------------------------------------------
+// --- Zone fault list ---
+// Parse zone numbers and ranges ("3 7 12-15 22") into a mask of zones 1-128 and apply it.
 
 void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
   uint32_t mask[4] = {0, 0, 0, 0};  // masks for zones 1-32, 33-64, 65-96, 97-128
@@ -708,10 +557,7 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
     return;
   }
 
-  // Numbers are read whole, whatever their digit count: zones above 99
-  // arrive as three digits, and splitting into fixed digit pairs turned
-  // "104" into zones 10 and 4.  Values are capped while accumulating so
-  // a long digit run cannot overflow; anything past 128 is rejected below.
+  // Read each number whole: zones above 99 have three digits.  Capped so it cannot overflow.
   constexpr int k_num_cap = 1000;
   auto set_zone = [&mask](int z) {
     if (z >= 1 && z <= 128) {
@@ -763,27 +609,8 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
 // Applies the four 32-bit zone bitmasks to ZoneManager, updating the open
 // state of each registered zone.  A bit set means the zone is faulted/open.
 void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zones) {
-  // Zones are numbered 1-based; mask[0] covers zones 1-32, etc.
-  // ZoneManager::apply_fault_mask() walks the registered zones once under a
-  // single lock: faulted zones are opened and have their time refreshed,
-  // the rest closed.
-  //
-  // Zones driven by a direct path -- a CC1101 sensor, or an emulated
-  // zone fed from Home Assistant -- are never driven from here.
-  //
-  // The fault list is stale by construction.  The panel broadcasts
-  // roughly 0.9 s after the event, the query then waits for an F6
-  // poll of our address (measured at 1.7-1.9 s, and the poll interval
-  // itself is 2.6-3.1 s), and the reply follows ~0.1 s later.  So the
-  // answer describes the bus as it was some 2.7 s ago, and longer if
-  // the query just missed a slot.  The direct path already published
-  // the truth within milliseconds.
-  //
-  // The display path does hold a 3 s suppression window against exactly
-  // this, but 2.7 s of unavoidable latency inside a 3 s guard is not a
-  // margin worth relying on -- and once a zone has a direct path there is
-  // nothing the AUI answer can contribute even when it happens to agree.
-  // Skipping outright is both safer and cheaper than racing.
+  // mask[0] covers zones 1-32, and so on.  Zones with a direct path skip it: the list is about 2.7 s old when it
+  // arrives, while the direct report took milliseconds.
   zones.apply_fault_mask(mask);
 
   // Keep the combined Zone Status sensor in step with the per-zone ones;
@@ -791,9 +618,7 @@ void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zo
   zones.publish_zone_status();
 }
 
-// ---------------------------------------------------------------------------
-// Private — debug logging
-// ---------------------------------------------------------------------------
+// --- Private — debug logging ---
 
 #ifdef DEBUG_LOG
 void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, uint8_t data_len) const {
@@ -806,11 +631,7 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
       break;
     case 2:
     case 3:
-      // A bare number: a count or the configuration counter (which
-      // program mode raises), depending on the query; the dispatcher's
-      // AUI decode names it.  The panel puts two FE markers before most
-      // of them and three before the event-log count ("k EI=0;EJ=14;Ca",
-      // December 2026 capture: FE FE FE "100").
+      // A bare number: a count or the configuration counter, depending on the query.
       type_str = "Count";
       break;
     case 4:
@@ -838,9 +659,7 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
   // the dispatcher's AUI decode logs those.
   if (sum == 23 && f2data[0] == 'P' && f2data[1] >= '0' && f2data[1] <= '9' && f2data[2] == ' ')
     return;
-  // The code check's answer has the panel time's header (FE EC) but is
-  // "000 1" or "???", not a 12-digit time; the dispatcher's AUI decode
-  // names it from the query.
+  // The answer to a code check has the same header as the panel time, but no 12-digit time.
   if (sum == 20) {
     uint8_t digits = 0;
     while (digits < data_len && f2data[digits] >= '0' && f2data[digits] <= '9')
@@ -855,9 +674,7 @@ void AUIManager::log_f2_type(uint8_t sum, uint8_t target, const char *f2data, ui
 }
 #endif
 
-// ---------------------------------------------------------------------------
-// Bus-aware F2 entry point — the only entry point PacketDispatcher uses.
-// ---------------------------------------------------------------------------
+// --- Bus-aware F2 entry point — the only entry point PacketDispatcher uses. ---
 
 void AUIManager::on_f2_packet_with_bus(const char *payload, int size, ZoneManager &zones, time::RealTimeClock *rtc,
                                        VistaBus &bus) {

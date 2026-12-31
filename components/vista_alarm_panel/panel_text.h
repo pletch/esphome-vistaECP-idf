@@ -11,10 +11,6 @@
 
 #include "esphome/core/defines.h"
 
-// EN
-// Zone status is now communicated via flag-based text in
-// ZoneManager::publish_zone() rather than string lookups.
-
 // Looks for the <space>*<space> found in the "Hit * to view messages".
 extern const char *const HITSTAR;
 
@@ -30,9 +26,8 @@ extern const char *const STATUS_READY;
 extern const char *const STATUS_ARMING;
 extern const char *const STATUS_PENDING;
 
-// The default HA alarm panel card expects "unavailable" instead of "Not_Ready"
-// when the system cannot be armed.  Swap the definition in panel_text.cpp if
-// your dashboard uses that convention.
+// The default alarm panel card expects "unavailable" rather than "Not_Ready"; change it in panel_text.cpp if yours
+// does.
 extern const char *const STATUS_NOT_READY;
 
 extern const char *const MSG_ZONE_BYPASS;

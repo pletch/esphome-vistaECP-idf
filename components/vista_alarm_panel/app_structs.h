@@ -110,36 +110,26 @@ struct PartitionState {
   SysState previous_system_states{SysState::UNAVAILABLE};
   // Latest decoded frame; keep separate because is_armed() reads this cache.
   LightStates previous_light_states;
-  // Armed-mode values last sent to HA. Only the armed fields are meaningful.
-  // An unready frame skips the armed publish but still advances
-  // previous_light_states, so that cache can't detect a pending change.
+  // Armed modes last sent to Home Assistant.  Kept apart from previous_light_states, which an unready frame advances
+  // without publishing them.
   LightStates published_armed_states;
   int last_beeps{0};
   bool refresh_status{false};
-  // When a keypad frame last carried the alarm flag.  The panel rotates its
-  // display -- "FIRE 16", then "LOBAT 13", then back -- and only the alarm
-  // message carries the flag, so the alarm light is held across the rest of
-  // the rotation rather than following each frame.
+  // When a keypad frame last carried the alarm flag.  Only the alarm message of a rotating display has it, so the
+  // light is held in between.
   int64_t last_alarm_frame_time{0};
-  // A fire alarm was shown during the current hold.  The Fire light (and
-  // the triggered status) stay on with the hold, so a silenced fire alarm
-  // -- "FIRE 95" with only the fire-zone bit left -- does not flicker off
-  // on the other messages of the rotation.
+  // The current hold included a fire alarm, so the Fire light and triggered status stay on with it.
   bool fire_held{false};
-  // Keypad texts shown since the last alarm frame, used to tell when the
-  // display has gone round without the alarm message -- see
-  // process_status_flags().  quiet_last is the index of the latest frame's
-  // text; quiet_run_* count that text's frames in a row and when the run
-  // began.
+  // Texts shown since the last alarm frame, to tell when the display has gone round without the alarm; see
+  // process_status_flags().  quiet_last is the latest text, quiet_run_* its frames in a row.
   static constexpr int k_quiet_prompts = 8;
   char quiet_prompts[k_quiet_prompts][17]{};
   int quiet_prompt_count{0};
   int quiet_last{-1};
   int quiet_run_frames{0};
   int64_t quiet_run_start{0};
-  // When the panel's F8 partition status frame began reporting no alarm
-  // here; 0 while it reports one (or before any frame).  Guards the hold
-  // against a keypad frame that lags the clear -- see process_status_flags().
+  // When the F8 partition status began reporting no alarm; 0 while it reports one.  Guards against a keypad frame
+  // that lags it.
   int64_t f8_clear_time{0};
 };
 
