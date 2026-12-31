@@ -108,6 +108,8 @@ void PacketDispatcher::dispatch_one() {
       // AUI (Advanced User Interface) packet.
       if (cfg_.aui != nullptr && cfg_.zones != nullptr)
         cfg_.aui->on_f2_packet_with_bus(payload, size, *cfg_.zones, cfg_.rtc, bus_);
+    } else if (src == 0xFA) {
+      log_relay_command_(payload, size);
     } else if (src == 0xF8) {
       // Status table pushed to the device at address 25 (RIS).
       handle_f8_status_(payload, size);
@@ -127,9 +129,10 @@ void PacketDispatcher::dispatch_one() {
   }
   // Green-wire packets (type 1) come from expansion devices and RF receivers.
   else if (type == 1) {
-    if (src == 0xFA && size == K_FA_EXT_ZONE_MESSAGE_LENGTH && static_cast<uint8_t>(payload[0]) < 0xF0) {
-      // Wired expansion module zone packet.  The status reply (F0 or F4) is the
-      // same length and is not decoded.
+    if (src == 0xFA && size == K_FA_EXT_ZONE_MESSAGE_LENGTH &&
+        expander_first_zone(static_cast<uint8_t>(payload[0])) != 0) {
+      // Zone report from an expander.  A status reply (F0 or F4) is the same length and is not decoded, nor is the
+      // report of a relay module.
       if (cfg_.zones != nullptr && !cfg_.zones->on_expander_zone_packet(payload, size))
         note_chksum_failure_("expander zone packet");
     } else if (src == 0xFB && size == K_RF_ZONE_MESSAGE_LENGTH) {
@@ -143,6 +146,20 @@ void PacketDispatcher::dispatch_one() {
         }
       }
     }
+  }
+}
+
+// Log a relay command; see expander_map.h.  Other FA polls, and those of an SE panel, are ignored.
+void PacketDispatcher::log_relay_command_(const char *payload, int size) {
+  if (size < K_FA_MESSAGE_LENGTH || size != K_FA_MESSAGE_LENGTH + fa_extra_bytes(payload))
+    return;
+  const FaPoll poll = decode_fa_poll(payload);
+  if (!poll.has_data || !is_relay_command(poll.type) || poll.address == 0)
+    return;
+  const char *action = (poll.data & 0x80) == 0 ? "off" : poll.type == K_RELAY_PULSE ? "pulsing" : "on";
+  for (int output = 1; output <= 4; output++) {
+    if (((poll.data >> (output - 1)) & 0x01) != 0)
+      ESP_LOGI(TAG, "Relay command to module %d: output %d %s", poll.address, output, action);
   }
 }
 

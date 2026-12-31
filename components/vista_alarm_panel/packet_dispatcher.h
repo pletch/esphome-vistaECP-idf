@@ -87,6 +87,9 @@ class PacketDispatcher {
   VistaBus &bus_;
   Config cfg_;
 
+  // Log a relay module command; other FA polls are ignored.
+  void log_relay_command_(const char *payload, int size);
+
   // Count a checksum failure, unless it is too soon after boot (K_CHKSUM_SETTLE_US).  'what' names the source in the
   // log.
   void note_chksum_failure_(const char *what);
