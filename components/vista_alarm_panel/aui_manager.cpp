@@ -609,8 +609,8 @@ void AUIManager::process_zone_faults_(const char *list, ZoneManager &zones) {
 // Applies the four 32-bit zone bitmasks to ZoneManager, updating the open
 // state of each registered zone.  A bit set means the zone is faulted/open.
 void AUIManager::apply_zone_fault_masks_(const uint32_t mask[4], ZoneManager &zones) {
-  // mask[0] covers zones 1-32, and so on.  Zones with a direct path skip it: the list is about 2.7 s old when it
-  // arrives, while the direct report took milliseconds.
+  // mask[0] covers zones 1-32, and so on.  A zone skips it for a while after a direct report, which is newer: an AUI
+  // list is about 2.7 s old when it arrives.
   zones.apply_fault_mask(mask);
 
   // Keep the combined Zone Status sensor in step with the per-zone ones;

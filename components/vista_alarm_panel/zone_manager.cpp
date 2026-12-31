@@ -272,7 +272,9 @@ bool ZoneManager::accepts_(const Zone &z, ZoneSource source, int64_t now) const 
     case ZoneSource::ECHO:
       return !in_direct_window_(z, now);
     case ZoneSource::FAULT_LIST:
-      return owner_(z) != ZoneOwner::DIRECT;
+      // The pushed map comes right after the change, so it needs only the short window.
+      return faults_pushed_ ? !in_direct_window_(z, now)
+                            : z.last_direct_time == 0 || (now - z.last_direct_time) >= K_DIRECT_SUPPRESS_LIST_US;
     case ZoneSource::DISPLAY:
       return !faults_pushed_ && !in_direct_window_(z, now);
   }
@@ -711,9 +713,9 @@ void ZoneManager::refresh(uint8_t partition, const LightStates &partition_lights
 
     // --- TTL-based expiry ---
 
-    // An open zone expires after the TTL unless something reports it again.  Not a bypassed one, nor one owned by the
-    // pushed map, which is complete: the panel may not repeat those, for instance while armed.
-    if (owner_(z) != ZoneOwner::PUSH && !z.bypass && z.open && (now - z.time) > ttl)
+    // An open zone known only from the display expires after the TTL unless it is named again.  The other owners report
+    // the close themselves and do not repeat an open: a door sensor sends once when it opens and once when it closes.
+    if (owner_(z) == ZoneOwner::DISPLAY && !z.bypass && z.open && (now - z.time) > ttl)
       z.open = false;
 
     if (!z.bypass && z.check && (now - z.time) > ttl)

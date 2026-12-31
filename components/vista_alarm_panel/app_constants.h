@@ -81,6 +81,9 @@ inline constexpr int64_t K_DEDUPE_LONG_RANGE_WINDOW_US = 2'500'000;
 // it.
 inline constexpr int64_t K_DIRECT_SUPPRESS_US = 3'000'000LL;
 
+// The same for the AUI fault list, which can answer a query sent up to 6 s earlier.
+inline constexpr int64_t K_DIRECT_SUPPRESS_LIST_US = 10'000'000LL;
+
 // How long a panel "LOBAT nn" display keeps a zone's low-battery flag after
 // the display last named it.  See ZoneManager::refresh().
 inline constexpr int64_t K_PANEL_LOWBAT_HOLD_US = 120'000'000LL;

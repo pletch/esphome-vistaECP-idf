@@ -54,12 +54,14 @@ class ZoneManager {
   //
   //   DIRECT: always.
   //   ECHO: except within K_DIRECT_SUPPRESS_US of a direct report, when it is the same event or stale.
-  //   FAULT_LIST: unless the owner is DIRECT.
+  //   FAULT_LIST: a pushed map except in the direct window, an AUI list except within K_DIRECT_SUPPRESS_LIST_US of a
+  //   direct report.  For a DIRECT zone this corrects a close that the radio missed, but only if the panel has its own
+  //   receiver: with ours emulated, the panel missed it too.
   //   DISPLAY: not once the panel pushes fault maps, nor in the direct window.  The display can still name a zone the
   //   push has closed.
   //
-  // refresh() follows the owner: Ready clears a zone only for DISPLAY, the TTL closes one unless the owner is PUSH,
-  // and a zone in its direct window is left alone.
+  // refresh() follows the owner: Ready and the TTL close a zone only for DISPLAY, and a zone in its direct
+  // window is left alone.
   enum class ZoneSource : uint8_t { DIRECT, ECHO, FAULT_LIST, DISPLAY };
   enum class ZoneOwner : uint8_t { DIRECT, PUSH, DISPLAY };
 
