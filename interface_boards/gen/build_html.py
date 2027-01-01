@@ -89,8 +89,8 @@ SHEETS = [
      "Yellow.</p><p>The ESP32's input only ever sees the 3.3 V pull-up or ground, never a divided-down bus voltage. "
      "D1 clamps surges on Yellow.</p>")),
     ("Green monitor (Q2), optional", 302, 265,
-     ("<p>The same circuit watches Green, so the firmware can see other devices' replies. It also <b>inverts</b>. It switches "
-     "at about 1.1–2.1 V and takes about 70 µA.</p><p>If you don't use <code>monitor_pin</code>, leave out Q2, "
+     ("<p>The same circuit watches Green, so the firmware can see other devices' replies. It also <b>inverts</b>. Its "
+     "divider is the same as Yellow's, so it also switches between 2.5 and 4.5 V and takes about 50 µA.</p><p>If you don't use <code>monitor_pin</code>, leave out Q2, "
      "R5, R7 and R9.</p>")),
     ("Green transmit (Q3 and Q1)", 600, 330,
      ("<p>TX high turns on Q3, which pulls Q1's base down through R1, and Q1 drives Green high from Red through R12. "

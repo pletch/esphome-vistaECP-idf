@@ -89,8 +89,8 @@ PARTS = {
     "R3": ("resv", "10k", [(17, 5, "Q3B", "1"), (17, 4, "TX", "2")]),
     "R13": ("resv", "10k", [(18, 4, "TX", "1"), (18, 3, "GND", "2")]),
     # Green monitor (optional: leave these four parts out if monitor_pin isn't used)
-    "R5": ("res", "100k", [(3, 9, "GRN", "1"), (7, 9, "Q2B", "2")]),
-    "R7": ("resv", "100k", [(8, 9, "Q2B", "1"), (8, 11, "GND", "2")]),
+    "R5": ("res", "220k", [(3, 9, "GRN", "1"), (7, 9, "Q2B", "2")]),
+    "R7": ("resv", "68k", [(8, 9, "Q2B", "1"), (8, 11, "GND", "2")]),
     "Q2": (
         "to92",
         "2N3904",
@@ -610,7 +610,7 @@ def schematic(b):
 
     receiver(34, "Receive: Yellow to RX (inverting)", "Yellow", "D1 SA15A", "R4 220k", "R6 68k",
              "Q4 2N3904", "R8 10k", "J2 RX")  # fmt: skip
-    receiver(314, "Monitor: Green to MON (inverting, optional)", "Green", None, "R5 100k", "R7 100k",
+    receiver(314, "Monitor: Green to MON (inverting, optional)", "Green", None, "R5 220k", "R7 68k",
              "Q2 2N3904", "R9 10k", "J2 MON")  # fmt: skip
 
     s.append(text(30, 594, "Transmit: TX to Green (non-inverting)", "sh", "start"))

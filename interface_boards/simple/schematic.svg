@@ -60,11 +60,11 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
 <polyline class="sw" points="230,440 310,440"/>
 <rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
-<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 220k</text>
 <circle class="sym" cx="330" cy="440" r="3.5"/>
 <polyline class="sw" points="330,440 330,520"/>
 <rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
-<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<text class="sl" x="316" y="484" text-anchor="end">R7 68k</text>
 <path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
 <circle class="ring" cx="356" cy="440" r="24"/>
 <polyline class="sw" points="330,440 348,440"/>

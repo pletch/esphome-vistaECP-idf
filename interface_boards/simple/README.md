@@ -20,8 +20,8 @@ path into that equipment.
 
 - **Receive (Q4):** R4 and R6 divide Yellow down, so Q4 turns on somewhere between 2.5 and 4.5 V, depending on
   the parts. It pulls RX low when Yellow is high, so this stage **inverts**.
-- **Monitor (Q2), optional:** the same for Green, switching at about 1.1 to 2.1 V. It also **inverts**. Leave out
-  Q2, R5, R7 and R9 if you don't use `monitor_pin`.
+- **Monitor (Q2), optional:** the same circuit and threshold for Green. It also **inverts**. Leave out Q2, R5, R7 and
+  R9 if you don't use `monitor_pin`.
 - **Transmit (Q3, Q1):** TX high turns on Q3, then Q1, which drives Green from Red through R12. It
   does **not** invert. R13, R11 and R10 keep it off while the ESP32 boots or is unpowered.
 

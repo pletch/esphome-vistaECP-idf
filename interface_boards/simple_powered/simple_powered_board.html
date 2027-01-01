@@ -118,11 +118,11 @@ panel's ground to the computer's; a laptop running on its battery avoids that. <
 <text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
 <polyline class="sw" points="230,440 310,440"/>
 <rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
-<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 220k</text>
 <circle class="sym" cx="330" cy="440" r="3.5"/>
 <polyline class="sw" points="330,440 330,520"/>
 <rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
-<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<text class="sl" x="316" y="484" text-anchor="end">R7 68k</text>
 <path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
 <circle class="ring" cx="356" cy="440" r="24"/>
 <polyline class="sw" points="330,440 348,440"/>
@@ -299,11 +299,11 @@ panel's ground to the computer's; a laptop running on its battery avoids that. <
 <text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
 <polyline class="sw" points="230,440 310,440"/>
 <rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
-<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 220k</text>
 <circle class="sym" cx="330" cy="440" r="3.5"/>
 <polyline class="sw" points="330,440 330,520"/>
 <rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
-<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<text class="sl" x="316" y="484" text-anchor="end">R7 68k</text>
 <path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
 <circle class="ring" cx="356" cy="440" r="24"/>
 <polyline class="sw" points="330,440 348,440"/>
@@ -436,7 +436,7 @@ panel's ground to the computer's; a laptop running on its battery avoids that. <
 <text class="st" x="652" y="1064" text-anchor="start">J2 5V</text>
 <text class="sl" x="30" y="1190" text-anchor="start">D2 (above) also protects U1. Q1 and R10 take Red ahead of L1.</text>
 </svg>
-</div><div><p>The same circuit watches Green, so the firmware can see other devices' replies. It also <b>inverts</b>. It switches at about 1.1–2.1 V and takes about 70 µA.</p><p>If you don't use <code>monitor_pin</code>, leave out Q2, R5, R7 and R9.</p></div></div><h3>Green transmit (Q3 and Q1)</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 600 760 330" role="img" aria-label="Schematic of the bus-powered simple ECP interface board">
+</div><div><p>The same circuit watches Green, so the firmware can see other devices' replies. It also <b>inverts</b>. Its divider is the same as Yellow's, so it also switches between 2.5 and 4.5 V and takes about 50 µA.</p><p>If you don't use <code>monitor_pin</code>, leave out Q2, R5, R7 and R9.</p></div></div><h3>Green transmit (Q3 and Q1)</h3><div class="stage"><div><svg xmlns="http://www.w3.org/2000/svg" class="sch" viewBox="0 600 760 330" role="img" aria-label="Schematic of the bus-powered simple ECP interface board">
 
 <rect class="bg" width="760" height="1210"/>
 
@@ -480,11 +480,11 @@ panel's ground to the computer's; a laptop running on its battery avoids that. <
 <text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
 <polyline class="sw" points="230,440 310,440"/>
 <rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
-<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 220k</text>
 <circle class="sym" cx="330" cy="440" r="3.5"/>
 <polyline class="sw" points="330,440 330,520"/>
 <rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
-<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<text class="sl" x="316" y="484" text-anchor="end">R7 68k</text>
 <path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
 <circle class="ring" cx="356" cy="440" r="24"/>
 <polyline class="sw" points="330,440 348,440"/>
@@ -661,11 +661,11 @@ panel's ground to the computer's; a laptop running on its battery avoids that. <
 <text class="st" x="138" y="444" text-anchor="end">J1 Green</text>
 <polyline class="sw" points="230,440 310,440"/>
 <rect class="rs" x="244.0" y="432" width="52" height="16" rx="2"/>
-<text class="sl" x="270" y="426" text-anchor="middle">R5 100k</text>
+<text class="sl" x="270" y="426" text-anchor="middle">R5 220k</text>
 <circle class="sym" cx="330" cy="440" r="3.5"/>
 <polyline class="sw" points="330,440 330,520"/>
 <rect class="rs" x="322" y="458.0" width="16" height="44" rx="2"/>
-<text class="sl" x="316" y="484" text-anchor="end">R7 100k</text>
+<text class="sl" x="316" y="484" text-anchor="end">R7 68k</text>
 <path class="sw" d="M330 520v6M320 526h20M324 531h12M328 536h4"/>
 <circle class="ring" cx="356" cy="440" r="24"/>
 <polyline class="sw" points="330,440 348,440"/>
@@ -1290,11 +1290,11 @@ transistor is its flat face.</p>
 <line class="lead" x1="702" y1="196" x2="702" y2="162"/>
 <circle class="rbody" cx="702" cy="196" r="16.0"/>
 </g>
-<g><title>R5 100k</title>
+<g><title>R5 220k</title>
 <line class="lead" x1="192" y1="366" x2="328" y2="366"/>
 <rect class="rbody" x="217.5" y="350.0" width="85.0" height="32.0" rx="5"/>
 </g>
-<g><title>R7 100k</title>
+<g><title>R7 68k</title>
 <line class="lead" x1="362" y1="366" x2="362" y2="434"/>
 <circle class="rbody" cx="362" cy="366" r="16.0"/>
 </g>
@@ -1411,10 +1411,10 @@ transistor is its flat face.</p>
 <text class="pl" x="688" y="225" text-anchor="start">R13 10k</text>
 <circle class="pad" data-net="GRN" cx="192" cy="366" r="4.2"><title>R5.1 · GRN</title></circle>
 <circle class="pad" data-net="Q2B" cx="328" cy="366" r="4.2"><title>R5.2 · Q2B</title></circle>
-<text class="pl" x="260" y="370" text-anchor="middle">R5 100k</text>
+<text class="pl" x="260" y="370" text-anchor="middle">R5 220k</text>
 <circle class="pad" data-net="Q2B" cx="362" cy="366" r="4.2"><title>R7.1 · Q2B</title></circle>
 <circle class="pad" data-net="GND" cx="362" cy="434" r="4.2"><title>R7.2 · GND</title></circle>
-<text class="pl" x="352" y="424" text-anchor="end">R7 100k</text>
+<text class="pl" x="352" y="424" text-anchor="end">R7 68k</text>
 <circle class="pad" data-net="MON" cx="396" cy="332" r="4.2"><title>Q2.C · MON</title></circle>
 <text class="pm" x="417" y="323" text-anchor="middle">C</text>
 <circle class="pad" data-net="Q2B" cx="396" cy="366" r="4.2"><title>Q2.B · Q2B</title></circle>
@@ -1901,11 +1901,11 @@ transistor is its flat face.</p>
 <line class="lead" x1="272" y1="196" x2="272" y2="162"/>
 <circle class="rbody" cx="272" cy="196" r="16.0"/>
 </g>
-<g><title>R5 100k</title>
+<g><title>R5 220k</title>
 <line class="lead" x1="782" y1="366" x2="646" y2="366"/>
 <rect class="rbody" x="671.5" y="350.0" width="85.0" height="32.0" rx="5"/>
 </g>
-<g><title>R7 100k</title>
+<g><title>R7 68k</title>
 <line class="lead" x1="612" y1="366" x2="612" y2="434"/>
 <circle class="rbody" cx="612" cy="366" r="16.0"/>
 </g>
@@ -2088,9 +2088,8 @@ transistor is its flat face.</p>
 <tbody><tr><td>Q2, Q3, Q4</td><td>2N3904BU<br><span class=mute>onsemi</span><br><span class=mute>Mouser 512-2N3904BU</span></td><td>NPN transistor 40 V 200 mA, TO-92</td><td>3</td><td>Spread the outer leads to 0.1 in. Q2 is only for the monitor.</td></tr>
 <tr><td>Q1</td><td>2N3906BU<br><span class=mute>onsemi</span><br><span class=mute>Mouser 512-2N3906BU</span></td><td>PNP transistor 40 V 200 mA, TO-92</td><td>1</td><td></td></tr>
 <tr><td>D1, D2, D3</td><td>SA15A<br><span class=mute>Littelfuse</span></td><td>TVS diode, unidirectional, 15 V standoff, 24.4 V clamp, 500 W, DO-15 axial</td><td>3</td><td>SA15A, not SA15CA (bidirectional). SMBJ15A is the surface-mount equivalent.</td></tr>
-<tr><td>R4</td><td>MFR-25FBF52-220K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-220K</span></td><td>Resistor 220k 1% 1/4 W</td><td>1</td><td></td></tr>
-<tr><td>R6</td><td>MFR-25FBF52-68K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-68K</span></td><td>Resistor 68k 1% 1/4 W</td><td>1</td><td></td></tr>
-<tr><td>R5, R7</td><td>MFR-25FBF52-100K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-100K</span></td><td>Resistor 100k 1% 1/4 W</td><td>2</td><td>Only for the monitor.</td></tr>
+<tr><td>R4, R5</td><td>MFR-25FBF52-220K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-220K</span></td><td>Resistor 220k 1% 1/4 W</td><td>2</td><td>R5 is only for the monitor.</td></tr>
+<tr><td>R6, R7</td><td>MFR-25FBF52-68K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-68K</span></td><td>Resistor 68k 1% 1/4 W</td><td>2</td><td>R7 is only for the monitor.</td></tr>
 <tr><td>R1, R3, R8, R9, R13</td><td>MFR-25FBF52-10K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-10K</span></td><td>Resistor 10k 1% 1/4 W</td><td>5</td><td>R9 is only for the monitor.</td></tr>
 <tr><td>R10</td><td>MFR-25FBF52-22K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-22K</span></td><td>Resistor 22k 1% 1/4 W</td><td>1</td><td></td></tr>
 <tr><td>R11</td><td>MFR-25FBF52-47K<br><span class=mute>Yageo</span><br><span class=mute>Mouser 603-MFR-25FBF52-47K</span></td><td>Resistor 47k 1% 1/4 W</td><td>1</td><td></td></tr>

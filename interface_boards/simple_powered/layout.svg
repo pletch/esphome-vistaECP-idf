@@ -486,11 +486,11 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <line class="lead" x1="702" y1="196" x2="702" y2="162"/>
 <circle class="rbody" cx="702" cy="196" r="16.0"/>
 </g>
-<g><title>R5 100k</title>
+<g><title>R5 220k</title>
 <line class="lead" x1="192" y1="366" x2="328" y2="366"/>
 <rect class="rbody" x="217.5" y="350.0" width="85.0" height="32.0" rx="5"/>
 </g>
-<g><title>R7 100k</title>
+<g><title>R7 68k</title>
 <line class="lead" x1="362" y1="366" x2="362" y2="434"/>
 <circle class="rbody" cx="362" cy="366" r="16.0"/>
 </g>
@@ -607,10 +607,10 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <text class="pl" x="688" y="225" text-anchor="start">R13 10k</text>
 <circle class="pad" data-net="GRN" cx="192" cy="366" r="4.2"><title>R5.1 · GRN</title></circle>
 <circle class="pad" data-net="Q2B" cx="328" cy="366" r="4.2"><title>R5.2 · Q2B</title></circle>
-<text class="pl" x="260" y="370" text-anchor="middle">R5 100k</text>
+<text class="pl" x="260" y="370" text-anchor="middle">R5 220k</text>
 <circle class="pad" data-net="Q2B" cx="362" cy="366" r="4.2"><title>R7.1 · Q2B</title></circle>
 <circle class="pad" data-net="GND" cx="362" cy="434" r="4.2"><title>R7.2 · GND</title></circle>
-<text class="pl" x="352" y="424" text-anchor="end">R7 100k</text>
+<text class="pl" x="352" y="424" text-anchor="end">R7 68k</text>
 <circle class="pad" data-net="MON" cx="396" cy="332" r="4.2"><title>Q2.C · MON</title></circle>
 <text class="pm" x="417" y="323" text-anchor="middle">C</text>
 <circle class="pad" data-net="Q2B" cx="396" cy="366" r="4.2"><title>Q2.B · Q2B</title></circle>

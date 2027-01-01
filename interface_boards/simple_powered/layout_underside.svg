@@ -458,11 +458,11 @@ text{fill:#10131a;font-family:Arial,Helvetica,sans-serif}
 <line class="lead" x1="272" y1="196" x2="272" y2="162"/>
 <circle class="rbody" cx="272" cy="196" r="16.0"/>
 </g>
-<g><title>R5 100k</title>
+<g><title>R5 220k</title>
 <line class="lead" x1="782" y1="366" x2="646" y2="366"/>
 <rect class="rbody" x="671.5" y="350.0" width="85.0" height="32.0" rx="5"/>
 </g>
-<g><title>R7 100k</title>
+<g><title>R7 68k</title>
 <line class="lead" x1="612" y1="366" x2="612" y2="434"/>
 <circle class="rbody" cx="612" cy="366" r="16.0"/>
 </g>

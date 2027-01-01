@@ -8,9 +8,8 @@ U1,1,STMicroelectronics,L78L05ACZ,,"Regulator, 5 V 100 mA, TO-92",TO-92 pinout 1
 Q1,1,onsemi,2N3906BU,,"PNP transistor 40 V 200 mA, TO-92",Same packaging notes as 2N3904BU.
 "D1, D2, D3, D6",4,Littelfuse,SA15A,,"TVS diode, unidirectional, 15 V standoff, 24.4 V clamp, 500 W, DO-15 axial",Through-hole replacement for SMBJ15A. Mount upright; band (cathode) toward the signal / +12 V.
 D4,1,onsemi,1N4148,,"Small-signal diode 100 V 200 mA, DO-35",Reverse-polarity protection for U1. Any 1N4148 is fine.
-R4,1,Yageo,MFR-25FBF52-220K,603-MFR-25FBF52-220K,"Resistor 220k 1% 1/4 W metal film, axial",
-R6,1,Yageo,MFR-25FBF52-68K,603-MFR-25FBF52-68K,"Resistor 68k 1% 1/4 W metal film, axial",
-"R5, R7",2,Yageo,MFR-25FBF52-100K,603-MFR-25FBF52-100K,"Resistor 100k 1% 1/4 W metal film, axial",
+"R4, R5",2,Yageo,MFR-25FBF52-220K,603-MFR-25FBF52-220K,"Resistor 220k 1% 1/4 W metal film, axial",
+"R6, R7",2,Yageo,MFR-25FBF52-68K,603-MFR-25FBF52-68K,"Resistor 68k 1% 1/4 W metal film, axial",
 "R1, R3, R8, R9, R13",5,Yageo,MFR-25FBF52-10K,603-MFR-25FBF52-10K,"Resistor 10k 1% 1/4 W metal film, axial",
 R10,1,Yageo,MFR-25FBF52-22K,603-MFR-25FBF52-22K,"Resistor 22k 1% 1/4 W metal film, axial",
 R11,1,Yageo,MFR-25FBF52-47K,603-MFR-25FBF52-47K,"Resistor 47k 1% 1/4 W metal film, axial",

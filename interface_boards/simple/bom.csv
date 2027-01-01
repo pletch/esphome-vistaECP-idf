@@ -2,9 +2,8 @@ Ref,Qty,Manufacturer,Manufacturer Part Number,Mouser Part Number,Description,Not
 "Q2, Q3, Q4",3,onsemi,2N3904BU,512-2N3904BU,"NPN transistor 40 V 200 mA, TO-92",Spread the outer leads to 0.1 in. Q2 is only for the monitor.
 Q1,1,onsemi,2N3906BU,512-2N3906BU,"PNP transistor 40 V 200 mA, TO-92",
 "D1, D2, D3",3,Littelfuse,SA15A,,"TVS diode, unidirectional, 15 V standoff, 24.4 V clamp, 500 W, DO-15 axial","SA15A, not SA15CA (bidirectional). SMBJ15A is the surface-mount equivalent."
-R4,1,Yageo,MFR-25FBF52-220K,603-MFR-25FBF52-220K,Resistor 220k 1% 1/4 W,
-R6,1,Yageo,MFR-25FBF52-68K,603-MFR-25FBF52-68K,Resistor 68k 1% 1/4 W,
-"R5, R7",2,Yageo,MFR-25FBF52-100K,603-MFR-25FBF52-100K,Resistor 100k 1% 1/4 W,Only for the monitor.
+"R4, R5",2,Yageo,MFR-25FBF52-220K,603-MFR-25FBF52-220K,Resistor 220k 1% 1/4 W,R5 is only for the monitor.
+"R6, R7",2,Yageo,MFR-25FBF52-68K,603-MFR-25FBF52-68K,Resistor 68k 1% 1/4 W,R7 is only for the monitor.
 "R1, R3, R8, R9, R13",5,Yageo,MFR-25FBF52-10K,603-MFR-25FBF52-10K,Resistor 10k 1% 1/4 W,R9 is only for the monitor.
 R10,1,Yageo,MFR-25FBF52-22K,603-MFR-25FBF52-22K,Resistor 22k 1% 1/4 W,
 R11,1,Yageo,MFR-25FBF52-47K,603-MFR-25FBF52-47K,Resistor 47k 1% 1/4 W,
